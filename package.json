@@ -1,0 +1,18 @@
+{
+  "name": "ai-fullstack",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["apps/web", "apps/server", "packages/database", "packages/shared", "packages/config"],
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "node scripts/dev.mjs web",
+    "dev:server": "npm run build -w @platform/database && npm run dev -w @platform/server",
+    "build": "npm run build -w @platform/database && npm run build -w @platform/server && npm run build -w @platform/web",
+    "typecheck": "npm run build -w @platform/database && npm run typecheck -w @platform/server && npm run typecheck -w @platform/web",
+    "test:auth-email": "npm run build -w @platform/database && npm run build -w @platform/server && node --test apps/server/test/auth-email.test.cjs",
+    "db:deploy": "npm run migrate:deploy -w @platform/database",
+    "db:validate": "npm run validate -w @platform/database",
+    "admin:grant": "npm run admin:grant -w @platform/server --"
+  }
+}

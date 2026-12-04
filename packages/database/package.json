@@ -1,0 +1,23 @@
+{
+  "name": "@platform/database",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "migrate:deploy": "prisma migrate deploy",
+    "validate": "prisma validate"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "~7.10.0",
+    "@prisma/client": "~7.10.0",
+    "dotenv": "17.4.2",
+    "pg": "8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.15",
+    "prisma": "~7.10.0",
+    "typescript": "5.8.2"
+  }
+}

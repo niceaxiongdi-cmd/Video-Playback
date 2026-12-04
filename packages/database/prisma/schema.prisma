@@ -1,0 +1,232 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated"
+  moduleFormat        = "cjs"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum VideoStatus {
+  DRAFT
+  PROCESSING
+  READY
+  PUBLISHED
+  FAILED
+  REJECTED
+}
+
+enum VideoFileKind {
+  SOURCE
+  HLS_MASTER
+  HLS_VARIANT
+  POSTER
+}
+
+enum UploadStatus {
+  PENDING
+  COMPLETED
+  EXPIRED
+  FAILED
+}
+
+enum TranscodeStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model Role {
+  id    String @id @default(uuid()) @db.Uuid
+  key   String @unique @db.VarChar(32)
+  name  String @db.VarChar(80)
+  users User[]
+}
+
+model User {
+  id           String         @id @default(uuid()) @db.Uuid
+  email        String?        @unique @db.VarChar(320)
+  phone        String?        @unique @db.VarChar(16)
+  passwordHash String
+  displayName  String         @db.VarChar(80)
+  roleId       String         @db.Uuid
+  role         Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  videos       Video[]
+  sessions     Session[]
+  comments     Comment[]
+  likes        Like[]
+  favorites    Favorite[]
+  watchHistory WatchHistory[]
+
+  @@index([roleId])
+}
+
+model Session {
+  tokenHash String   @id @db.Char(64)
+  userId    String   @db.Uuid
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Category {
+  id     String  @id @default(uuid()) @db.Uuid
+  slug   String  @unique @db.VarChar(80)
+  name   String  @db.VarChar(80)
+  videos Video[]
+}
+
+model Tag {
+  id     String     @id @default(uuid()) @db.Uuid
+  slug   String     @unique @db.VarChar(80)
+  name   String     @db.VarChar(80)
+  videos VideoTag[]
+}
+
+model Video {
+  id           String         @id @default(uuid()) @db.Uuid
+  uploaderId   String         @db.Uuid
+  categoryId   String?        @db.Uuid
+  title        String         @db.VarChar(160)
+  description  String         @default("")
+  status       VideoStatus    @default(DRAFT)
+  durationMs   Int?
+  sourceName   String?        @db.VarChar(255)
+  publishedAt  DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  uploader     User           @relation(fields: [uploaderId], references: [id], onDelete: Restrict)
+  category     Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  files        VideoFile[]
+  tags         VideoTag[]
+  comments     Comment[]
+  likes        Like[]
+  favorites    Favorite[]
+  watchHistory WatchHistory[]
+  uploadTasks  UploadTask[]
+
+  @@index([status, deletedAt, publishedAt, id])
+  @@index([categoryId, status, deletedAt, publishedAt, id])
+  @@index([uploaderId, createdAt])
+}
+
+model VideoFile {
+  id          String        @id @default(uuid()) @db.Uuid
+  videoId     String        @db.Uuid
+  kind        VideoFileKind
+  bucket      String        @db.VarChar(63)
+  objectKey   String
+  contentType String        @db.VarChar(120)
+  sizeBytes   BigInt?
+  width       Int?
+  height      Int?
+  createdAt   DateTime      @default(now())
+  video       Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([bucket, objectKey])
+  @@index([videoId, kind])
+}
+
+model VideoTag {
+  videoId String @db.Uuid
+  tagId   String @db.Uuid
+  video   Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, tagId])
+  @@index([tagId])
+}
+
+model Comment {
+  id        String    @id @default(uuid()) @db.Uuid
+  videoId   String    @db.Uuid
+  authorId  String    @db.Uuid
+  parentId  String?   @db.Uuid
+  body      String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+  video     Video     @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  parent    Comment?  @relation("CommentReplies", fields: [parentId, videoId], references: [id, videoId], onDelete: NoAction)
+  replies   Comment[] @relation("CommentReplies")
+
+  @@unique([id, videoId])
+  @@index([videoId, parentId, createdAt, id])
+  @@index([parentId, videoId])
+  @@index([authorId])
+}
+
+model Like {
+  userId    String   @db.Uuid
+  videoId   String   @db.Uuid
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@index([videoId])
+}
+
+model Favorite {
+  userId    String   @db.Uuid
+  videoId   String   @db.Uuid
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@index([userId, createdAt, videoId])
+  @@index([videoId])
+}
+
+model WatchHistory {
+  userId     String   @db.Uuid
+  videoId    String   @db.Uuid
+  positionMs Int      @default(0)
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video      Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@index([userId, updatedAt, videoId])
+  @@index([videoId])
+}
+
+model UploadTask {
+  id        String         @id @default(uuid()) @db.Uuid
+  videoId   String         @db.Uuid
+  bucket    String         @db.VarChar(63)
+  objectKey String
+  status    UploadStatus   @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  video     Video          @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  transcode TranscodeTask?
+
+  @@unique([bucket, objectKey])
+  @@index([videoId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model TranscodeTask {
+  id         String          @id @default(uuid()) @db.Uuid
+  uploadId   String          @unique @db.Uuid
+  status     TranscodeStatus @default(QUEUED)
+  attempts   Int             @default(0)
+  error      String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  finishedAt DateTime?
+  upload     UploadTask      @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
