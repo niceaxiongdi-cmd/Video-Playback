@@ -1,0 +1,125 @@
+# SoraPlay
+
+SoraPlay 是一个 TypeScript 视频平台，支持注册、登录、上传、审核发布和原文件播放。
+
+## 本地开发
+
+使用 Node.js 22.12 或以上版本，建议使用 Node.js 24。在项目根目录首次安装依赖，之后使用同一个命令启动前端和 API。
+
+```powershell
+npm install
+npm run dev
+```
+
+前后端就绪后会自动打开默认浏览器。也可以手动打开 [光帧首页](http://localhost:3000)，或使用 `npm run dev -- --no-open` 只启动服务。NestJS 默认监听 4000，Next.js 通过同源 `/api/*` 转发请求。按 Ctrl+C 同时停止两个开发进程。`npm run dev` 会读取 `.env.example` 的默认值，已有的 `.env` 或终端环境变量可覆盖默认配置。
+
+浏览页面和播放内置样片可直接使用开发服务。使用账户、上传和发布功能前，在另一个终端启动依赖并完成初始化。
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up --build --wait postgres redis minio
+npm run db:deploy
+npm run build -w @platform/server
+npm run storage:init -w @platform/server
+```
+
+API 启动时会构建数据库包与服务端代码。因此，可以先执行 `npm run dev`，再在另一个终端执行上述初始化命令。已有 `.env` 时保留原有配置，确保连接地址与服务端口一致。在 [服务状态](http://localhost:3000/admin) 可以查看三项依赖是否就绪。
+
+## Docker Compose 部署
+
+在 Docker Desktop 运行 Linux 容器时，可以选择用 Compose 启动整套环境。开发服务与 Compose 默认都使用端口 3000 和 4000，切换前先停止当前运行方式。
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up --build -d
+docker compose ps
+Invoke-RestMethod http://localhost:3000/api/health
+```
+
+访问 [光帧首页](http://localhost:3000) 和 [MinIO 控制台](http://localhost:9001)。MinIO 使用 `.env` 中的开发账号。首次构建从上游源码编译 MinIO，需要访问 Docker 镜像仓库、GitHub、Go 模块代理和 npm。Compose 的 `init` 服务应用数据库迁移并创建两个私有存储桶。原始视频保存在 `video-source`，生成的媒体文件使用 `video-media`。`docker compose down` 会停止服务并保留命名卷。
+
+## 登录与注册
+
+登录支持手机号与密码、邮箱与密码，以及短信验证码。注册默认使用手机号，也可切换为邮箱，两种方式均需输入接收到的验证码。已有邮箱账户可继续用原密码登录。
+
+更新已有本地数据库时，先执行 `npm run db:deploy`，再重启开发服务。Compose 的 `init` 服务会在启动时应用迁移。手机号可以填写国际区号，中国大陆 11 位手机号可直接输入。
+
+本机使用 `npm run dev` 时，验证码默认显示在运行 API 的终端。要实际发送，请将 `AUTH_CODE_DELIVERY` 设为 `provider`，配好至少 32 字节的随机 `AUTH_CODE_SECRET`，然后配置发送渠道。
+
+| 渠道 | 配置项 |
+| --- | --- |
+| 短信 | `AUTH_TWILIO_ACCOUNT_SID`、`AUTH_TWILIO_AUTH_TOKEN`、`AUTH_TWILIO_MESSAGING_SERVICE_SID`。发送服务需支持目标号码所在地区。 |
+| 个人 QQ 邮箱 | `AUTH_EMAIL_PROVIDER=qq`、`AUTH_QQ_SMTP_USER`、`AUTH_QQ_SMTP_AUTH_CODE`。 |
+| Resend 邮件 | `AUTH_EMAIL_PROVIDER=resend`、`AUTH_RESEND_API_KEY`、`AUTH_RESEND_FROM`。发件地址使用已验证的域名。 |
+
+配置可写入项目根目录的 `.env`，或通过服务端环境变量注入。验证码 5 分钟内有效，成功使用后立即失效。重发间隔 60 秒，每个验证码最多允许 5 次错误尝试。
+
+### 使用个人 QQ 邮箱发送注册验证码
+
+在 QQ 邮箱设置中开启 SMTP 服务并生成授权码。发件账号填写完整邮箱地址，密码字段填写 SMTP 授权码。项目通过 `smtp.qq.com:465` 建立 TLS 连接。[QQ 邮箱 SMTP 设置](https://developer.cloud.tencent.com/article/2177098)
+
+在项目根目录的 `.env` 中加入以下配置。授权码和验证码签名密钥都只在服务端使用。
+
+```dotenv
+AUTH_CODE_DELIVERY=provider
+AUTH_CODE_SECRET=
+AUTH_EMAIL_PROVIDER=qq
+AUTH_QQ_SMTP_USER=
+AUTH_QQ_SMTP_AUTH_CODE=
+```
+
+可用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成 `AUTH_CODE_SECRET`。运行 `npm run test:auth-email` 可测试 QQ SMTP 握手参数、注册邮件、授权失败和发送失败。测试使用本地模拟 SMTP，无需真实邮箱授权码。
+
+## 上传与发布
+
+1. 在 `/register` 注册账户。作品和会话保存到 PostgreSQL，Redis 用于限制账户接口的请求频率。
+2. 在 `/upload` 选取不超过 100 MiB 的 MP4 或 WebM。保存草稿会保存作品信息，提交审核时才会上传原文件到私有 MinIO 存储桶。
+3. 注册负责审核的账户，在项目终端执行 `npm run admin:grant -- admin@example.com`。使用 Compose 时执行 `docker compose exec server npm run admin:grant -- admin@example.com`。将示例邮箱替换为该账户的邮箱或手机号，然后用该账户打开 `/admin?tab=review`。
+4. 在审核列表中预览作品并通过发布。退回的作品可从 `/profile?tab=drafts` 修改并重提。发布后访客可通过首页、搜索或作品链接播放。媒体接口支持 HTTP Range，浏览器需支持原文件的视频和音频编码。
+
+通过 HTTPS 部署时将 `SESSION_COOKIE_SECURE` 设置为 `true`。转码和 HLS 计划在后续阶段实现。
+
+## 页面路由
+
+| 路由 | 用途 |
+| --- | --- |
+| `/` | 分类导航、推荐专题、视频卡片和排序 |
+| `/search?q=关键词` | 按标题、作者、简介、分类或标签查找公开视频和样片 |
+| `/video/[id]` | 作品海报、简介、选集和相关推荐 |
+| `/watch/[id]` | 播放控制、播放列表、继续观看、点赞、收藏、评论和分享 |
+| `/login`、`/register` | 手机号和邮箱注册，密码或验证码登录 |
+| `/upload` | 预览本地视频、编辑草稿、上传并提交审核 |
+| `/profile?tab=favorites\|history\|drafts\|account` | 查看作品、账户资料、本机收藏和观看历史 |
+| `/admin?tab=review\|catalog` | 查看依赖健康状态，管理员可审核并发布作品 |
+
+在 [极夜之上](http://localhost:3000/watch/polar-night) 可播放随项目提供的原创 WebM 动画。[Big Buck Bunny](http://localhost:3000/watch/big-buck-bunny) 和 [Sintel](http://localhost:3000/watch/sintel) 是 Blender Foundation 的开放短片，使用 Google 示例存储提供的在线 MP4。样片封面来源包括 Unsplash 和公开样片。点赞、收藏、观看进度和评论保存在当前浏览器。第一阶段的本机草稿可以从“我的作品”继续编辑，提交时需重新选择原文件。
+
+## 工程结构
+
+| 目录 | 职责 |
+| --- | --- |
+| `apps/web` | Next.js App Router、React、Tailwind CSS、Radix UI |
+| `apps/server` | NestJS API、账户会话、上传、审核和原文件播放 |
+| `apps/worker` | FFmpeg 镜像、视频处理服务目录 |
+| `packages/database` | Prisma 客户端、数据模型与版本化迁移 |
+| `packages/shared` | 前后端共享类型 |
+| `packages/config` | TypeScript 基础配置 |
+| `infrastructure` | 应用镜像、MinIO 源码镜像、Nginx 配置 |
+
+### UI 规范
+
+参考樱花系动漫设计，使用固定顶部导航、浅紫背景、粉色主操作和 16:9 视频封面。核心色彩定义在 `apps/web/src/app/globals.css`，原创插画和播放示例位于 `apps/web/public/media`。窄屏通过导航对话框访问栏目，小屏保持双列视频卡片。交互组件提供键盘焦点、状态反馈和减弱动态效果设置。
+
+### 验证
+
+```powershell
+npm run db:validate
+npm run typecheck
+npm run build
+docker compose --env-file .env.example config --quiet
+docker compose --profile media-tools run --rm --build worker -version
+```
+
+`GET /api/health/live` 检查 NestJS 进程。`GET /api/health` 并行检查 PostgreSQL 查询、Redis PING 和两个 MinIO 桶，任何一项失败时返回 HTTP 503。
+"# Video-Playback" 
+"# Video-Playback" 
