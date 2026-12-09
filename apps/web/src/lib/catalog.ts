@@ -16,6 +16,7 @@ export interface Video {
   views?: number;
   description: string;
   clip?: string;
+  qualities?: { height: number; src: string }[];
   clipPoster?: string;
   tile?: number;
   tags?: string[];
@@ -25,10 +26,14 @@ export interface Video {
 export const heroArtwork = '/media/sora-hero.webp';
 export const mascotArtwork = '/media/sora-mascot.webp';
 
+function sampleQualities(name: string) {
+  return [360, 480, 720, 1080].map((height) => ({ height, src: `/media/${name}-${height}p.webm` }));
+}
+
 const spring: Video = {
   id: 'spring-beyond', title: '春之彼方', creator: 'SoraPlay 影像', category: '动画', cover: heroArtwork,
   description: '春风吹过堤岸，落樱飘进蔚蓝的天空。跟随镜头走进这支原创春日动画预告。',
-  clip: '/media/sora-spring.webm', duration: '00:05', tags: ['春日', '原创动画', '治愈'], episode: '春日预告',
+  clip: '/media/sora-spring.webm', qualities: sampleQualities('sora-spring'), duration: '00:05', tags: ['春日', '原创动画', '治愈'], episode: '春日预告',
 };
 
 export const animeVideos: Video[] = [
@@ -36,7 +41,7 @@ export const animeVideos: Video[] = [
     description: '临海小镇的夏天，一封迟到的信把两位旧友带回约定的地方。', tags: ['夏日', '青春'] },
   { id: 'sakura-campus', title: '樱色校园', creator: 'SoraPlay 影像', category: '动画', tile: 1,
     description: '樱花盛开的校园里，一封未署名的来信，让两段平行的日常第一次交错。',
-    clip: '/media/sora-sakura.webm', duration: '00:05', tags: ['校园', '日常', '青春', '治愈'], episode: '起始的相遇' },
+    clip: '/media/sora-sakura.webm', qualities: sampleQualities('sora-sakura'), duration: '00:05', tags: ['校园', '日常', '青春', '治愈'], episode: '起始的相遇' },
   { id: 'star-sea', title: '星海的旅途', creator: 'SoraPlay 影像', category: '动画', tile: 2,
     description: '两位旅人在群山与湖泊之间寻找星辰坠落的方向。', tags: ['奇幻', '旅行'] },
   { id: 'wind-and-girl', title: '风与少女的物语', creator: 'SoraPlay 影像', category: '动画', tile: 3,
@@ -66,6 +71,7 @@ export const videos: Video[] = [
     views: 186000,
     description: '穿越挪威罗弗敦群岛，在漫长极夜里等待北极光。本条目配有一段六秒的原创极光动画，可用于本地播放测试。',
     clip: '/media/polar-night.webm',
+    qualities: sampleQualities('polar-night'),
     clipPoster: '/media/polar-night.jpg',
   },
   {

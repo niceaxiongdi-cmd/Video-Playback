@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AuthService, requireAppRequest } from './auth.service.js';
 import { VideoService } from './video.service.js';
@@ -9,6 +9,9 @@ export class VideoController {
 
   @Get()
   list(@Query('q') query?: string) { return this.videos.findPublished(query); }
+
+  @Get('search')
+  search(@Query() query: { q?: string; category?: string; tag?: string; page?: string; limit?: string }) { return this.videos.search(query); }
 
   @Get('mine')
   @Header('Cache-Control', 'no-store')
@@ -37,6 +40,13 @@ export class VideoController {
     return this.videos.save(await this.auth.requireAccount(request), body ?? {}, id);
   }
 
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
+    requireAppRequest(request);
+    await this.videos.remove(id, await this.auth.requireAccount(request));
+  }
+
   @Put(':id/source')
   async upload(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
     requireAppRequest(request);
@@ -54,6 +64,17 @@ export class VideoController {
   async media(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('id', ParseUUIDPipe) id: string) {
     await this.videos.media(id, await this.auth.current(request), request, response);
   }
+}
+
+@Controller()
+export class CatalogController {
+  constructor(private readonly videos: VideoService) {}
+
+  @Get('categories')
+  categories() { return this.videos.listCategories(); }
+
+  @Get('tags')
+  tags(@Query('q') query?: string) { return this.videos.listTags(query); }
 }
 
 @Controller('admin/videos')

@@ -5,8 +5,13 @@ import { type FormEvent, useState } from 'react';
 import { addComment, useLibrary } from '@/lib/local-library';
 import { useAccount } from '@/lib/account';
 import { mascotArtwork } from '@/lib/catalog';
+import { OnlineComments } from './online-comments';
 
-export function Comments({ videoId }: { videoId: string }) {
+export function Comments({ videoId, persisted, count, onCount }: { videoId: string; persisted: boolean; count: number | null; onCount: (count: number) => void }) {
+  return persisted ? <OnlineComments videoId={videoId} count={count} onCount={onCount} /> : <SampleComments videoId={videoId} />;
+}
+
+function SampleComments({ videoId }: { videoId: string }) {
   const { comments } = useLibrary();
   const { user } = useAccount();
   const entries = comments.filter((comment) => comment.videoId === videoId);
@@ -26,7 +31,7 @@ export function Comments({ videoId }: { videoId: string }) {
   }
 
   return (
-    <section className="watch-comments" aria-labelledby="comments-title">
+    <section id="watch-comments" className="watch-comments" aria-labelledby="comments-title">
       <div className="section-heading">
         <h2 id="comments-title">评论 <span>（{entries.length}）</span></h2>
       </div>

@@ -10,6 +10,7 @@ x-server: &server
     API_HOST: 0.0.0.0
     API_PORT: 4000
     SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    SESSION_JWT_SECRET: ${SESSION_JWT_SECRET:-}
     AUTH_CODE_DELIVERY: ${AUTH_CODE_DELIVERY:-provider}
     AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:-}
     AUTH_TWILIO_ACCOUNT_SID: ${AUTH_TWILIO_ACCOUNT_SID:-}
@@ -40,20 +41,20 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
       interval: 5s
       timeout: 3s
       retries: 12
 
   redis:
     image: redis:7.4-bookworm
-    command: ["redis-server", "--appendonly", "yes"]
+    command: [ "redis-server", "--appendonly", "yes" ]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -69,14 +70,14 @@ services:
     volumes:
       - minio-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/ready"]
+      test: [ "CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/ready" ]
       interval: 5s
       timeout: 3s
       retries: 15
 
   init:
     <<: *server
-    command: ["sh", "-c", "npm run db:deploy && node apps/server/dist/storage-init.js"]
+    command: [ "sh", "-c", "npm run db:deploy && node apps/server/dist/storage-init.js" ]
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,7 +94,7 @@ services:
     ports:
       - "127.0.0.1:${API_PORT:-4000}:4000"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -104,7 +105,7 @@ services:
       dockerfile: infrastructure/docker/Dockerfile
       target: web
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -122,7 +123,7 @@ services:
         condition: service_started
 
   worker:
-    profiles: ["media-tools"]
+    profiles: [ "media-tools" ]
     build: ./apps/worker
 
 volumes:

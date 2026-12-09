@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AuthService, requireAppRequest } from './auth.service.js';
 
@@ -32,7 +32,15 @@ export class AuthController {
   @Get('me')
   @Header('Cache-Control', 'no-store')
   me(@Req() request: IncomingMessage) {
-    return this.auth.current(request).then((user) => ({ user }));
+    return this.auth.me(request);
+  }
+
+  @Post('refresh')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  async refresh(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    requireAppRequest(request);
+    if (!await this.auth.refresh(request, response)) throw new UnauthorizedException('登录会话已失效，请重新登录。');
   }
 
   @Patch('me')

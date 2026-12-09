@@ -11,6 +11,9 @@ RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY . .
 
 FROM dependencies AS server
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
 RUN npm run build -w @platform/database && npm run build -w @platform/server
 ENV NODE_ENV=production
 EXPOSE 4000

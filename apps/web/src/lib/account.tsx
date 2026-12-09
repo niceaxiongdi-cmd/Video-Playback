@@ -2,7 +2,7 @@
 
 import type { Account } from '@platform/shared';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 
 const AccountContext = createContext<{
   user: Account | null;
@@ -23,7 +23,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     api<{ user: Account | null }>('/auth/me', { signal: controller.signal }).then((data) => {
       if (!controller.signal.aborted && sequence.current === version) setUser(data.user);
     }).catch((cause: Error) => {
-      if (!controller.signal.aborted && sequence.current === version) setError(cause.message);
+      if (!controller.signal.aborted && sequence.current === version) {
+        if (cause instanceof ApiError && cause.status === 401) setUser(null);
+        else setError(cause.message);
+      }
     }).finally(() => {
       if (!controller.signal.aborted && sequence.current === version) setLoading(false);
     });

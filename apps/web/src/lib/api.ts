@@ -1,5 +1,23 @@
 import type { VideoRecord } from '@platform/shared';
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+let refreshInFlight: Promise<void> | undefined;
+
+function refreshSession() {
+  refreshInFlight ??= fetch('/api/auth/refresh', {
+    method: 'POST', headers: { 'X-Frame-Request': '1' }, cache: 'no-store',
+  }).then(async (response) => {
+    if (!response.ok && response.status !== 401) throw new ApiError(await errorMessage(response), response.status);
+  }).catch((error) => {
+    if (error instanceof ApiError) throw error;
+    throw new Error('无法刷新会话，请检查网络后重试。');
+  }).finally(() => { refreshInFlight = undefined; });
+  return refreshInFlight;
+}
+
 async function errorMessage(response: Response) {
   try {
     const body = await response.json() as { message?: string | string[] };
@@ -13,18 +31,34 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   const headers = new Headers();
   if (method !== 'GET') headers.set('X-Frame-Request', '1');
   if (body !== undefined) headers.set('Content-Type', 'application/json');
-  let response: Response;
-  try {
-    response = await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal, cache: 'no-store' });
-  } catch {
-    throw new Error('无法连接服务，请检查服务状态后重试。');
+  const send = async () => {
+    try {
+      return await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal, cache: 'no-store' });
+    } catch {
+      throw new Error('无法连接服务，请检查服务状态后重试。');
+    }
+  };
+  if (path === '/auth/logout' && refreshInFlight) await refreshInFlight.catch(() => {});
+  let response = await send();
+  if (response.status === 401 && (!path.startsWith('/auth/') || path === '/auth/me') && !signal?.aborted) {
+    await refreshSession();
+    response = await send();
   }
-  if (!response.ok) throw new Error(await errorMessage(response));
+  if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
-export function uploadSource(id: string, file: File, type: string, progress: (percent: number) => void) {
+export async function uploadSource(id: string, file: File, type: string, progress: (percent: number) => void) {
+  try { return await putSource(id, file, type, progress); }
+  catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    await refreshSession();
+    return putSource(id, file, type, progress);
+  }
+}
+
+function putSource(id: string, file: File, type: string, progress: (percent: number) => void) {
   return new Promise<VideoRecord>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('PUT', `/api/videos/${id}/source`);
@@ -37,7 +71,7 @@ export function uploadSource(id: string, file: File, type: string, progress: (pe
     };
     request.onload = async () => {
       const response = new Response(request.responseText, { status: request.status });
-      if (!response.ok) { reject(new Error(await errorMessage(response))); return; }
+      if (!response.ok) { reject(new ApiError(await errorMessage(response), response.status)); return; }
       try { resolve(await response.json() as VideoRecord); }
       catch { reject(new Error('未能确认提交结果，请在我的作品中查看。')); }
     };

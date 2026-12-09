@@ -4,11 +4,13 @@ import { InfrastructureService } from './infrastructure/infrastructure.service.j
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { AuthCodeService } from './auth-code.service.js';
-import { VideoController, VideoReviewController } from './video.controller.js';
+import { CatalogController, VideoController, VideoReviewController } from './video.controller.js';
 import { VideoService } from './video.service.js';
+import { CommentController } from './comment.controller.js';
+import { CommentService } from './comment.service.js';
 
 @Module({
-  controllers: [HealthController, AuthController, VideoController, VideoReviewController],
-  providers: [InfrastructureService, AuthService, AuthCodeService, VideoService],
+  controllers: [HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController],
+  providers: [InfrastructureService, AuthService, AuthCodeService, VideoService, CommentService],
 })
 export class AppModule {}

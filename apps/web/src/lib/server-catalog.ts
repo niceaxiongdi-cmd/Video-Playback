@@ -1,4 +1,4 @@
-import type { VideoRecord } from '@platform/shared';
+import type { PageResult, VideoRecord } from '@platform/shared';
 import { cache } from 'react';
 import { catalogVideo, videos } from './catalog';
 
@@ -15,6 +15,18 @@ export async function getPublicVideos(query = '') {
     return ((await response.json()) as VideoRecord[]).map(catalogVideo);
   } catch {
     return [];
+  }
+}
+
+export async function getPublicSearch(query: string, page: number, pageSize: number) {
+  try {
+    const params = new URLSearchParams({ q: query, page: String(page), limit: String(pageSize) });
+    const response = await request(`/search?${params}`);
+    if (!response.ok) return { videos: [], total: 0 };
+    const result = await response.json() as PageResult<VideoRecord>;
+    return { videos: result.items.map(catalogVideo), total: result.total };
+  } catch {
+    return { videos: [], total: 0 };
   }
 }
 

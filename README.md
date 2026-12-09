@@ -17,7 +17,7 @@ npm run dev
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-docker compose up --build --wait postgres redis minio
+docker compose -f docker-compose.yml up --build --wait postgres redis minio
 npm run db:deploy
 npm run build -w @platform/server
 npm run storage:init -w @platform/server
@@ -29,14 +29,22 @@ API 启动时会构建数据库包与服务端代码。因此，可以先执行 
 
 在 Docker Desktop 运行 Linux 容器时，可以选择用 Compose 启动整套环境。开发服务与 Compose 默认都使用端口 3000 和 4000，切换前先停止当前运行方式。
 
+首次部署时，在根目录的 `.env` 中设置 `SESSION_JWT_SECRET`。每套环境使用独立的随机密钥，可用下方命令生成并将输出填入该变量。
+
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-docker compose up --build -d
-docker compose ps
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+```powershell
+docker compose -f docker-compose.yml up --build -d
+docker compose -f docker-compose.yml ps
 Invoke-RestMethod http://localhost:3000/api/health
 ```
 
-访问 [光帧首页](http://localhost:3000) 和 [MinIO 控制台](http://localhost:9001)。MinIO 使用 `.env` 中的开发账号。首次构建从上游源码编译 MinIO，需要访问 Docker 镜像仓库、GitHub、Go 模块代理和 npm。Compose 的 `init` 服务应用数据库迁移并创建两个私有存储桶。原始视频保存在 `video-source`，生成的媒体文件使用 `video-media`。`docker compose down` 会停止服务并保留命名卷。
+访问 [光帧首页](http://localhost:3000) 和 [MinIO 控制台](http://localhost:9001)。MinIO 使用 `.env` 中的开发账号。首次构建从上游源码编译 MinIO，需要访问 Docker 镜像仓库、GitHub、Go 模块代理和 npm。Compose 的 `init` 服务应用数据库迁移并创建两个私有存储桶。原始视频保存在 `video-source`，生成的媒体文件使用 `video-media`。`docker compose -f docker-compose.yml down` 会停止服务并保留命名卷。
+
+使用 `compose.yaml` 启动 Docker Desktop 项目 `yoho-video` 时，将部署变量放入 `.env.yoho`，并从项目根目录执行 `docker compose --env-file .env.yoho -f compose.yaml -p yoho-video up --build --wait`。该项目默认提供 [网站](http://localhost:8080) 和 [MinIO 控制台](http://localhost:9101)。从本机连接其 PostgreSQL 时使用 `127.0.0.1:15432`。
 
 ## 登录与注册
 
@@ -77,7 +85,21 @@ AUTH_QQ_SMTP_AUTH_CODE=
 3. 注册负责审核的账户，在项目终端执行 `npm run admin:grant -- admin@example.com`。使用 Compose 时执行 `docker compose exec server npm run admin:grant -- admin@example.com`。将示例邮箱替换为该账户的邮箱或手机号，然后用该账户打开 `/admin?tab=review`。
 4. 在审核列表中预览作品并通过发布。退回的作品可从 `/profile?tab=drafts` 修改并重提。发布后访客可通过首页、搜索或作品链接播放。媒体接口支持 HTTP Range，浏览器需支持原文件的视频和音频编码。
 
-通过 HTTPS 部署时将 `SESSION_COOKIE_SECURE` 设置为 `true`。转码和 HLS 计划在后续阶段实现。
+## 第三阶段接口
+
+登录后，浏览器使用 15 分钟有效的 JWT 访问令牌。前端在令牌过期时自动刷新会话。每次刷新都会轮换刷新令牌，登录会话从初次登录起最长保留 7 天。已有会话可在有效期内自动升级。两个令牌都通过 HttpOnly Cookie 传输。使用 HTTPS 部署时将 `SESSION_COOKIE_SECURE` 设为 `true`。本机开发未配置 `SESSION_JWT_SECRET` 时，API 启动时会生成临时签名密钥。
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/auth/refresh` | 刷新登录会话 |
+| `GET /api/auth/me`、`PATCH /api/auth/me` | 查看账户资料或修改昵称 |
+| `POST /api/videos`、`PATCH /api/videos/:id`、`DELETE /api/videos/:id` | 创建草稿、编辑可修改的作品、删除自己的作品 |
+| `GET /api/categories`、`GET /api/tags?q=关键词` | 查看分类和公开视频的标签 |
+| `GET /api/videos/search` | 搜索公开作品，支持 `q`、`category`、`tag`、`page`、`limit`。分类和标签参数使用各自的 `slug`。 |
+| `GET /api/videos/:id/comments` | 分页读取公开作品的评论，提供 `parentId` 时分页读取该评论的回复 |
+| `POST /api/videos/:id/comments` | 登录后发表 `body`，提供 `parentId` 时回复指定评论 |
+
+分页结果包含 `items`、`total`、`page` 和 `pageSize`。浏览器通过同源路径请求 API，写操作带有 `X-Frame-Request: 1`。
 
 ## 页面路由
 
@@ -92,7 +114,7 @@ AUTH_QQ_SMTP_AUTH_CODE=
 | `/profile?tab=favorites\|history\|drafts\|account` | 查看作品、账户资料、本机收藏和观看历史 |
 | `/admin?tab=review\|catalog` | 查看依赖健康状态，管理员可审核并发布作品 |
 
-在 [极夜之上](http://localhost:3000/watch/polar-night) 可播放随项目提供的原创 WebM 动画。[Big Buck Bunny](http://localhost:3000/watch/big-buck-bunny) 和 [Sintel](http://localhost:3000/watch/sintel) 是 Blender Foundation 的开放短片，使用 Google 示例存储提供的在线 MP4。样片封面来源包括 Unsplash 和公开样片。点赞、收藏、观看进度和评论保存在当前浏览器。第一阶段的本机草稿可以从“我的作品”继续编辑，提交时需重新选择原文件。
+在 [极夜之上](http://localhost:3000/watch/polar-night) 可播放随项目提供的原创 WebM 动画。[Big Buck Bunny](http://localhost:3000/watch/big-buck-bunny) 和 [Sintel](http://localhost:3000/watch/sintel) 是 Blender Foundation 的开放短片，使用 Google 示例存储提供的在线 MP4。样片封面来源包括 Unsplash 和公开样片。投稿视频的评论和回复保存在 PostgreSQL。内置样片评论、点赞、收藏和观看进度保存在当前浏览器。第一阶段的本机草稿可以从“我的作品”继续编辑，提交时需重新选择原文件。
 
 ## 工程结构
 
@@ -116,6 +138,7 @@ AUTH_QQ_SMTP_AUTH_CODE=
 npm run db:validate
 npm run typecheck
 npm run build
+node --test apps/server/test/*.test.cjs
 docker compose --env-file .env.example config --quiet
 docker compose --profile media-tools run --rm --build worker -version
 ```

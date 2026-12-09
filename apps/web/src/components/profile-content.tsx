@@ -63,6 +63,7 @@ function Works({ userId, overview }: { userId?: string; overview: boolean }) {
   const { loading: accountLoading, error: accountError } = useAccount();
   const [works, setWorks] = useState<VideoRecord[]>();
   const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState<string>();
 
   useEffect(() => {
     if (!userId) return;
@@ -74,6 +75,17 @@ function Works({ userId, overview }: { userId?: string; overview: boolean }) {
     });
     return () => controller.abort();
   }, [userId]);
+
+  async function remove(work: VideoRecord) {
+    if (deleting || !window.confirm(`删除「${work.title}」？删除后该作品将从站内下架。`)) return;
+    setDeleting(work.id);
+    setError('');
+    try {
+      await api(`/videos/${encodeURIComponent(work.id)}`, { method: 'DELETE' });
+      setWorks((items) => items?.filter((item) => item.id !== work.id));
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setDeleting(undefined); }
+  }
 
   if (overview) {
     const uploaded = works?.filter((work) => work.status === 'PUBLISHED').map(catalogVideo) ?? [];
@@ -99,6 +111,7 @@ function Works({ userId, overview }: { userId?: string; overview: boolean }) {
         <span className="service-badge" data-state={work.status === 'PUBLISHED' ? 'up' : undefined}>{videoStateLabels[work.status]}</span>
         {(work.status === 'DRAFT' || work.status === 'REJECTED') && <Link className="button button-subtle" href={`/upload?draft=${work.id}`}><Pencil size={14} /> 编辑</Link>}
         {work.status === 'PUBLISHED' && <Link className="button button-subtle" href={`/watch/${work.id}`}>播放</Link>}
+        <button className="button button-subtle" type="button" disabled={Boolean(deleting)} onClick={() => void remove(work)}>{deleting === work.id ? '删除中…' : '删除'}</button>
       </li>)}
     </ul> : <p className="empty-state">保存草稿或提交审核后，作品会显示在这里。</p>)}
     {drafts.length > 0 && <>

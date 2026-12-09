@@ -5,11 +5,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { promisify } from 'node:util';
 import { AuthCodeService } from './auth-code.service.js';
 import { authContact, type AuthContact } from './auth-contact.js';
+import { developmentAccountBlocked, developmentAccountEnabled, developmentAccountId, developmentAccountPhone, ensureDevelopmentAccount, isDevelopmentCredentials } from './development-account.js';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
+import { hashRefreshToken, readAccess, refreshHash, sessionSeconds, setSessionCookies, signingKey } from './session-token.js';
 
 const derivePassword = promisify(scrypt) as (password: string, salt: string, length: number) => Promise<Buffer>;
-const sessionSeconds = 7 * 24 * 60 * 60;
-const cookieName = 'frame_session';
 const accountSelection = { id: true, email: true, phone: true, displayName: true, role: { select: { key: true } } } as const;
 const databaseUnavailableCodes = new Set(['P1000', 'P1001', 'P1002', 'P1003', 'P1008', 'P1010', 'P1017', 'P2024']);
 
@@ -54,16 +54,6 @@ function passwordFrom(value: unknown) {
   return value;
 }
 
-function sessionHash(request: IncomingMessage) {
-  const token = request.headers.cookie?.match(/(?:^|;\s*)frame_session=([a-f0-9]{64})(?=;|$)/)?.[1];
-  return token ? createHash('sha256').update(token).digest('hex') : undefined;
-}
-
-function setSessionCookie(response: ServerResponse, token = '') {
-  const secure = process.env.SESSION_COOKIE_SECURE === 'true' ? '; Secure' : '';
-  response.setHeader('Set-Cookie', `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? sessionSeconds : 0}${secure}`);
-}
-
 export function requireAppRequest(request: IncomingMessage) {
   if (request.headers['x-frame-request'] !== '1') throw new ForbiddenException('请从 SoraPlay 页面提交此操作。');
 }
@@ -80,14 +70,23 @@ export class AuthService {
     if (purpose !== 'login' && purpose !== 'register') throw new BadRequestException('请选择验证码用途。');
     if (purpose === 'login' && contact.channel !== 'phone') throw new BadRequestException('验证码登录仅支持短信。');
     const registered = await accountQuery(this.db.user.findUnique({ where: contactWhere(contact), select: { id: true } }));
+    if (registered?.id === developmentAccountId || (developmentAccountEnabled() && contact.value === developmentAccountPhone)) {
+      throw new BadRequestException('测试账号请使用手机号和密码登录。');
+    }
     return this.codes.send(contact, purpose, request.socket.remoteAddress ?? 'unknown', purpose === 'register' ? !registered : !!registered);
   }
 
   async current(request: IncomingMessage) {
-    const tokenHash = sessionHash(request);
-    if (!tokenHash) return null;
-    const session = await accountQuery(this.db.session.findUnique({ where: { tokenHash }, select: { expiresAt: true, user: { select: accountSelection } } }));
-    return session && session.expiresAt > new Date() ? account(session.user) : null;
+    const token = readAccess(request);
+    if (!token || developmentAccountBlocked(token.sub)) return null;
+    const session = await accountQuery(this.db.session.findUnique({ where: { tokenHash: token.sid }, select: { expiresAt: true, user: { select: accountSelection } } }));
+    return session && session.user.id === token.sub && session.expiresAt > new Date() ? account(session.user) : null;
+  }
+
+  async me(request: IncomingMessage) {
+    const user = await this.current(request);
+    if (!user && refreshHash(request)) throw new UnauthorizedException('访问会话已过期，请刷新登录状态。');
+    return { user };
   }
 
   async requireAccount(request: IncomingMessage, admin = false) {
@@ -101,6 +100,7 @@ export class AuthService {
     const contact = authContact(body);
     const displayName = displayNameFrom(body.displayName);
     const password = passwordFrom(body.password);
+    const key = signingKey();
     await this.codes.limit('register', request.socket.remoteAddress ?? 'unknown', 30);
     const existing = await accountQuery(this.db.user.findUnique({ where: contactWhere(contact), select: { id: true } }));
     if (existing) throw new ConflictException('该手机号或邮箱已注册，请登录。');
@@ -114,47 +114,72 @@ export class AuthService {
       if (databaseErrorCode(error) === 'P2002') throw new ConflictException('该手机号或邮箱已注册，请登录。');
       throw error;
     });
-    return this.startSession(request, response, account(user));
+    return this.startSession(request, response, account(user), key);
   }
 
   async login(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>) {
     const contact = authContact(body);
+    const key = signingKey();
     if (body.method === 'code') {
       if (contact.channel !== 'phone') throw new BadRequestException('验证码登录仅支持短信。');
       await this.codes.confirm(contact, 'login', body.code);
       const user = await accountQuery(this.db.user.findUnique({ where: contactWhere(contact), select: accountSelection }));
-      if (!user) throw new UnauthorizedException('验证码错误或已失效，请检查或重新获取。');
-      return this.startSession(request, response, account(user));
+      if (!user || user.id === developmentAccountId) throw new UnauthorizedException('验证码错误或已失效，请检查或重新获取。');
+      return this.startSession(request, response, account(user), key);
     }
     if (body.method !== undefined && body.method !== 'password') throw new BadRequestException('请选择登录方式。');
-    const password = passwordFrom(body.password);
+    const suppliedPassword = body.password;
+    const testLogin = typeof suppliedPassword === 'string' && contact.channel === 'phone' && isDevelopmentCredentials(contact.value, suppliedPassword);
+    const password = testLogin ? suppliedPassword : passwordFrom(suppliedPassword);
     const identity = createHash('sha256').update(`${contact.channel}:${contact.value}`).digest('hex');
     await this.codes.limit('password-login', identity, 12);
+    if (testLogin) {
+      await accountQuery(ensureDevelopmentAccount(this.db));
+    }
     const user = await accountQuery(this.db.user.findUnique({ where: contactWhere(contact), select: { ...accountSelection, passwordHash: true } }));
     const [salt, hash] = user?.passwordHash.split(':') ?? ['0'.repeat(32), '0'.repeat(128)];
     const stored = Buffer.from(hash ?? '', 'hex');
     const supplied = await derivePassword(password, salt, 64);
-    if (!user || stored.length !== supplied.length || !timingSafeEqual(stored, supplied)) throw new UnauthorizedException('账号或密码错误。');
-    return this.startSession(request, response, account(user));
+    if (!user || developmentAccountBlocked(user.id) || stored.length !== supplied.length || !timingSafeEqual(stored, supplied)) throw new UnauthorizedException('账号或密码错误。');
+    return this.startSession(request, response, account(user), key);
   }
 
-  private async startSession(request: IncomingMessage, response: ServerResponse, user: Account) {
+  private async startSession(request: IncomingMessage, response: ServerResponse, user: Account, key: ReturnType<typeof signingKey>) {
     const token = randomBytes(32).toString('hex');
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const previous = sessionHash(request);
+    const tokenHash = hashRefreshToken(token);
+    const previous = refreshHash(request);
     const now = new Date();
+    const expiresAt = new Date(now.getTime() + sessionSeconds * 1000);
     await accountQuery(this.db.$transaction([
       this.db.session.deleteMany({ where: { OR: [{ expiresAt: { lte: now } }, ...(previous ? [{ tokenHash: previous }] : [])] } }),
-      this.db.session.create({ data: { userId: user.id, tokenHash, expiresAt: new Date(now.getTime() + sessionSeconds * 1000) } }),
+      this.db.session.create({ data: { userId: user.id, tokenHash, expiresAt } }),
     ]));
-    setSessionCookie(response, token);
+    setSessionCookies(response, { userId: user.id, token, tokenHash, expiresAt, key });
     return user;
   }
 
+  async refresh(request: IncomingMessage, response: ServerResponse) {
+    const previous = refreshHash(request);
+    if (!previous) return false;
+    const session = await accountQuery(this.db.session.findUnique({ where: { tokenHash: previous } }));
+    const now = new Date();
+    if (!session || session.expiresAt <= now || developmentAccountBlocked(session.userId)) return false;
+
+    const key = signingKey();
+    const token = randomBytes(32).toString('hex');
+    const tokenHash = hashRefreshToken(token);
+    const result = await accountQuery(this.db.session.updateMany({
+      where: { tokenHash: previous, expiresAt: { gt: now } }, data: { tokenHash },
+    }));
+    if (!result.count) return false;
+    setSessionCookies(response, { userId: session.userId, token, tokenHash, expiresAt: session.expiresAt, key });
+    return true;
+  }
+
   async logout(request: IncomingMessage, response: ServerResponse) {
-    const tokenHash = sessionHash(request);
+    const tokenHash = refreshHash(request) ?? readAccess(request)?.sid;
     if (tokenHash) await accountQuery(this.db.session.deleteMany({ where: { tokenHash } }));
-    setSessionCookie(response);
+    setSessionCookies(response);
   }
 
   async update(request: IncomingMessage, body: Record<string, unknown>) {

@@ -1,0 +1,151 @@
+# docker compose --env-file .env.yoho -f compose.yaml -p yoho-video up --build --wait
+name: yoho-video
+
+x-server: &server
+  image: yoho-video/server:local
+  build:
+    context: .
+    dockerfile: infrastructure/docker/Dockerfile
+    target: server
+  environment:
+    TZ: Asia/Shanghai
+    API_HOST: 0.0.0.0
+    API_PORT: 4000
+    SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    SESSION_JWT_SECRET: ${SESSION_JWT_SECRET:-}
+    AUTH_CODE_DELIVERY: provider
+    AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:-}
+    AUTH_TWILIO_ACCOUNT_SID: ${AUTH_TWILIO_ACCOUNT_SID:-}
+    AUTH_TWILIO_AUTH_TOKEN: ${AUTH_TWILIO_AUTH_TOKEN:-}
+    AUTH_TWILIO_MESSAGING_SERVICE_SID: ${AUTH_TWILIO_MESSAGING_SERVICE_SID:-}
+    AUTH_EMAIL_PROVIDER: ${AUTH_EMAIL_PROVIDER:-resend}
+    AUTH_QQ_SMTP_USER: ${AUTH_QQ_SMTP_USER:-}
+    AUTH_QQ_SMTP_AUTH_CODE: ${AUTH_QQ_SMTP_AUTH_CODE:-}
+    AUTH_RESEND_API_KEY: ${AUTH_RESEND_API_KEY:-}
+    AUTH_RESEND_FROM: ${AUTH_RESEND_FROM:-}
+    DATABASE_URL: postgresql://${POSTGRES_USER:-video}:${POSTGRES_PASSWORD:-video-local-dev}@postgres:5432/${POSTGRES_DB:-video_platform}
+    REDIS_URL: redis://:${REDIS_PASSWORD:-yoho-video-local-redis}@redis:6379
+    MINIO_ENDPOINT: http://minio:9000
+    MINIO_ROOT_USER: ${MINIO_ROOT_USER:-video-local-admin}
+    MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-video-local-storage}
+    MINIO_SOURCE_BUCKET: ${MINIO_SOURCE_BUCKET:-video-source}
+    MINIO_MEDIA_BUCKET: ${MINIO_MEDIA_BUCKET:-video-media}
+
+services:
+  postgres:
+    image: postgres:17.10-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-video}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-video-local-dev}
+      POSTGRES_DB: ${POSTGRES_DB:-video_platform}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${YOHO_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-yoho-video-local-redis}
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-yoho-video-local-redis}"]
+    ports:
+      - "127.0.0.1:${YOHO_REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-video-local-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-video-local-storage}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${YOHO_MINIO_API_PORT:-9100}:9000"
+      - "127.0.0.1:${YOHO_MINIO_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  init:
+    <<: *server
+    command: ["sh", "-c", "npm run db:deploy && node apps/server/dist/storage-init.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  server:
+    <<: *server
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${YOHO_API_PORT:-4001}:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  web:
+    image: yoho-video/web:local
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: web
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  nginx:
+    image: nginx:1.30.4-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${YOHO_WEB_PORT:-8080}:80"
+    volumes:
+      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    profiles: ["media-tools"]
+    build: ./apps/worker
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
