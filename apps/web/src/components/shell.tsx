@@ -1,12 +1,14 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowUp, ArrowUpRight, Cloud, Menu, Play, Search, UploadCloud, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Cloud, LogIn, LogOut, Menu, Play, Search, Settings, Shield, UploadCloud, UserRound, X } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AccountProvider, useAccount } from '@/lib/account';
+import { authPage, isAuthPage } from '@/lib/auth-navigation';
 import { mascotArtwork } from '@/lib/catalog';
+import styles from './account-menu.module.css';
 
 const links = [
   { href: '/', label: '首页', section: '' },
@@ -54,11 +56,84 @@ function BackToTop() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  return <AccountProvider><Frame>{children}</Frame></AccountProvider>;
+  return <AccountProvider><SessionGate>{children}</SessionGate></AccountProvider>;
+}
+
+function SessionGate({ children }: { children: ReactNode }) {
+  const { user, loading, error, retry } = useAccount();
+  const pathname = usePathname();
+  const router = useRouter();
+  const publicPage = isAuthPage(pathname);
+
+  useEffect(() => {
+    if (publicPage || loading || error || user) return;
+    router.replace(authPage('/login', pathname + window.location.search));
+  }, [publicPage, loading, error, user, pathname, router]);
+
+  if (publicPage || user) return <Frame>{children}</Frame>;
+  return <main id="main-content" className="session-gate">
+    {error ? <div className="panel session-status">
+      <p role="alert">{error}</p>
+      <button type="button" className="button button-primary" onClick={retry}>重试</button>
+    </div> : <p role="status">{loading ? '正在验证登录状态…' : '正在前往登录页…'}</p>}
+  </main>;
+}
+
+function AccountMenu() {
+  const { user, logout } = useAccount();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [open]);
+
+  async function signOut() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try { await logout(); }
+    catch (cause) { setError((cause as Error).message); setBusy(false); }
+  }
+
+  return <div className={styles.menu} ref={root}
+    onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}
+    onKeyDown={(event) => {
+      if (!open || event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+      trigger.current?.focus();
+    }}>
+    <button ref={trigger} type="button" className={`avatar-button ${styles.trigger}`} aria-label="账户菜单" aria-controls={panelId} aria-expanded={open} onClick={() => setOpen((previous) => !previous)}>
+      <img src={user?.avatarUrl || mascotArtwork} alt="" width={40} height={40} />
+    </button>
+    <nav className={styles.panel} id={panelId} aria-label="账户菜单" hidden={!open}>
+      {user && <p className={styles.name}>{user.displayName}</p>}
+      <Link className={styles.item} href="/profile" onClick={() => setOpen(false)}><UserRound size={17} aria-hidden="true" />个人中心</Link>
+      <Link className={styles.item} href="/profile?tab=account" onClick={() => setOpen(false)}><Settings size={17} aria-hidden="true" />账户设置</Link>
+      {user?.role === 'admin' && <Link className={styles.item} href="/admin" onClick={() => setOpen(false)}><Shield size={17} aria-hidden="true" />管理后台</Link>}
+      {user ? <div className={styles.session}>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        <button className={`${styles.item} ${styles.logout}`} type="button" disabled={busy} onClick={() => void signOut()}>
+          <LogOut size={17} aria-hidden="true" />{busy ? '退出中…' : '退出登录'}
+        </button>
+      </div> : <Link className={styles.item} href="/login" onClick={() => setOpen(false)}><LogIn size={17} aria-hidden="true" />登录</Link>}
+    </nav>
+  </div>;
 }
 
 function Frame({ children }: { children: ReactNode }) {
-  const { user } = useAccount();
   return <>
     <header className="topbar">
       <div className="topbar-inner">
@@ -85,21 +160,7 @@ function Frame({ children }: { children: ReactNode }) {
         <div className="header-actions">
           <Link className="icon-button mobile-search" href="/search" aria-label="搜索"><Search size={19} /></Link>
           <Link className="header-upload" href="/upload" aria-label="上传视频"><UploadCloud size={18} /><span>上传</span></Link>
-          <Dialog.Root>
-            <Dialog.Trigger asChild><button type="button" className="avatar-button" aria-label="账户菜单"><img src={mascotArtwork} alt="" width={40} height={40} /></button></Dialog.Trigger>
-            <Dialog.Portal>
-              <Dialog.Overlay className="dialog-overlay" />
-              <Dialog.Content className="dialog-panel">
-                <div className="dialog-heading"><Dialog.Title>{user?.displayName ?? '我的账户'}</Dialog.Title><Dialog.Close className="icon-button" aria-label="关闭"><X size={20} /></Dialog.Close></div>
-                <Dialog.Description className="sr-only">访问个人中心和账户设置</Dialog.Description>
-                <div className="dialog-actions">
-                  <Dialog.Close asChild><Link className="button button-subtle" href="/profile">个人中心</Link></Dialog.Close>
-                  <Dialog.Close asChild><Link className="button button-primary" href={user ? '/profile?tab=account' : '/login'}>{user ? '账户设置' : '登录'}</Link></Dialog.Close>
-                  {user?.role === 'admin' && <Dialog.Close asChild><Link className="button button-subtle" href="/admin">管理后台</Link></Dialog.Close>}
-                </div>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
+          <AccountMenu />
         </div>
       </div>
     </header>

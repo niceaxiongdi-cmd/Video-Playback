@@ -10,6 +10,8 @@ export interface Account {
   email: string | null;
   phone: string | null;
   displayName: string;
+  bio: string;
+  avatarUrl: string | null;
   role: string;
 }
 

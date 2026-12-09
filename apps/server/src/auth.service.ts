@@ -1,16 +1,17 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import type { Prisma } from '@platform/database';
 import type { Account } from '@platform/shared';
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { promisify } from 'node:util';
 import { AuthCodeService } from './auth-code.service.js';
 import { authContact, type AuthContact } from './auth-contact.js';
-import { developmentAccountBlocked, developmentAccountEnabled, developmentAccountId, developmentAccountPhone, ensureDevelopmentAccount, isDevelopmentCredentials } from './development-account.js';
+import { developmentAccountBlocked, developmentAccountEnabled, developmentAccountId, developmentAccountPhone, ensureDevelopmentAccount, isDevelopmentCredentials, isDevelopmentPassword } from './development-account.js';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { hashRefreshToken, readAccess, refreshHash, sessionSeconds, setSessionCookies, signingKey } from './session-token.js';
 
 const derivePassword = promisify(scrypt) as (password: string, salt: string, length: number) => Promise<Buffer>;
-const accountSelection = { id: true, email: true, phone: true, displayName: true, role: { select: { key: true } } } as const;
+const accountSelection = { id: true, email: true, phone: true, displayName: true, bio: true, avatar: { select: { id: true } }, role: { select: { key: true } } } as const;
 const databaseUnavailableCodes = new Set(['P1000', 'P1001', 'P1002', 'P1003', 'P1008', 'P1010', 'P1017', 'P2024']);
 
 function databaseErrorCode(error: unknown) {
@@ -35,8 +36,9 @@ async function accountQuery<T>(query: Promise<T>): Promise<T> {
   }
 }
 
-function account(user: { id: string; email: string | null; phone: string | null; displayName: string; role: { key: string } }): Account {
-  return { id: user.id, email: user.email, phone: user.phone, displayName: user.displayName, role: user.role.key };
+function account({ avatar, role, ...user }: Prisma.UserGetPayload<{ select: typeof accountSelection }>): Account {
+  const { id, email, phone, displayName, bio } = user;
+  return { id, email, phone, displayName, bio, avatarUrl: avatar ? `/api/auth/avatars/${avatar.id}` : null, role: role.key };
 }
 
 function contactWhere(contact: AuthContact) {
@@ -47,6 +49,24 @@ function displayNameFrom(value: unknown) {
   const name = typeof value === 'string' ? value.trim() : '';
   if (!name.length || name.length > 40 || name.includes('\0')) throw new BadRequestException('请输入 1 到 40 个字符的昵称。');
   return name;
+}
+
+function bioFrom(value: unknown) {
+  if (typeof value !== 'string' || value.length > 160 || value.includes('\0')) throw new BadRequestException('个性签名最多 160 个字符。');
+  return value.trim();
+}
+
+function avatarFrom(value: unknown) {
+  const maxBytes = 64 * 1024;
+  if (typeof value !== 'string' || value.length > Math.ceil(maxBytes / 3) * 4 || !/^[a-z\d+/]+={0,2}$/i.test(value)) {
+    throw new BadRequestException('请上传压缩后不超过 64 KB 的 JPEG 头像。');
+  }
+  const image = Buffer.from(value, 'base64');
+  if (image.length < 8 || image.length > maxBytes || image.toString('base64') !== value ||
+      image.readUIntBE(0, 3) !== 0xffd8ff || image.readUInt16BE(image.length - 2) !== 0xffd9) {
+    throw new BadRequestException('头像文件无效，请重新选择图片。');
+  }
+  return { id: randomUUID(), image: Uint8Array.from(image) };
 }
 
 function passwordFrom(value: unknown) {
@@ -129,18 +149,19 @@ export class AuthService {
     }
     if (body.method !== undefined && body.method !== 'password') throw new BadRequestException('请选择登录方式。');
     const suppliedPassword = body.password;
-    const testLogin = typeof suppliedPassword === 'string' && contact.channel === 'phone' && isDevelopmentCredentials(contact.value, suppliedPassword);
-    const password = testLogin ? suppliedPassword : passwordFrom(suppliedPassword);
+    const testPassword = contact.channel === 'phone' && isDevelopmentPassword(suppliedPassword);
+    const password = testPassword ? suppliedPassword : passwordFrom(suppliedPassword);
     const identity = createHash('sha256').update(`${contact.channel}:${contact.value}`).digest('hex');
     await this.codes.limit('password-login', identity, 12);
-    if (testLogin) {
+    if (testPassword && isDevelopmentCredentials(contact.value, password)) {
       await accountQuery(ensureDevelopmentAccount(this.db));
     }
     const user = await accountQuery(this.db.user.findUnique({ where: contactWhere(contact), select: { ...accountSelection, passwordHash: true } }));
     const [salt, hash] = user?.passwordHash.split(':') ?? ['0'.repeat(32), '0'.repeat(128)];
     const stored = Buffer.from(hash ?? '', 'hex');
     const supplied = await derivePassword(password, salt, 64);
-    if (!user || developmentAccountBlocked(user.id) || stored.length !== supplied.length || !timingSafeEqual(stored, supplied)) throw new UnauthorizedException('账号或密码错误。');
+    if (!user || developmentAccountBlocked(user.id) || (testPassword && user.id !== developmentAccountId) ||
+        stored.length !== supplied.length || !timingSafeEqual(stored, supplied)) throw new UnauthorizedException('账号或密码错误。');
     return this.startSession(request, response, account(user), key);
   }
 
@@ -184,6 +205,68 @@ export class AuthService {
 
   async update(request: IncomingMessage, body: Record<string, unknown>) {
     const user = await this.requireAccount(request);
-    return account(await accountQuery(this.db.user.update({ where: { id: user.id }, data: { displayName: displayNameFrom(body.displayName) }, select: accountSelection })));
+    if ('phone' in body || 'email' in body) throw new BadRequestException('请通过独立的账号安全流程修改绑定信息。');
+    const data: Prisma.UserUpdateInput = {};
+    if (body.displayName !== undefined) data.displayName = displayNameFrom(body.displayName);
+    if (body.bio !== undefined) data.bio = bioFrom(body.bio);
+    if (body.avatar !== undefined && body.avatar !== null) {
+      const avatar = avatarFrom(body.avatar);
+      data.avatar = { upsert: { create: avatar, update: avatar } };
+    }
+    return account(await accountQuery(this.db.$transaction(async (tx) => {
+      const updated = await tx.user.update({ where: { id: user.id }, data, select: accountSelection });
+      if (body.avatar !== null) return updated;
+      await tx.userAvatar.deleteMany({ where: { userId: user.id } });
+      return { ...updated, avatar: null };
+    })));
+  }
+
+  async avatar(id: string) {
+    const avatar = await accountQuery(this.db.userAvatar.findUnique({ where: { id }, select: { image: true } }));
+    if (!avatar) throw new NotFoundException('头像不存在。');
+    return Buffer.from(avatar.image);
+  }
+
+  private async phoneChange(request: IncomingMessage, input: unknown) {
+    const user = await this.requireAccount(request);
+    if (!user.phone) throw new BadRequestException('此账号未绑定原手机号，无法通过旧手机更换。');
+    if (user.id === developmentAccountId && !this.codes.consoleDelivery) throw new ForbiddenException('本地测试账号只能通过开发终端验证。');
+    const old: AuthContact = { channel: 'phone', value: user.phone };
+    const next = authContact({ channel: 'phone', identifier: input });
+    if (next.value === old.value) throw new BadRequestException('新手机号须与原号码不同。');
+    if (next.value === developmentAccountPhone) throw new BadRequestException('请选择其他手机号。');
+    return { user, old, next, scope: `phone-change:${user.id}:${old.value}:${next.value}` };
+  }
+
+  async sendPhoneChangeCode(request: IncomingMessage, body: Record<string, unknown>, phase: 'old' | 'new') {
+    const { user, old, next, scope } = await this.phoneChange(request, body.phone);
+    if (phase === 'new') {
+      await this.codes.requireOldPhoneProof(scope, body.proof);
+      const used = await accountQuery(this.db.user.findUnique({ where: { phone: next.value }, select: { id: true } }));
+      if (used) throw new ConflictException('该手机号已绑定其他账号。');
+    }
+    await this.codes.limit('phone-change-send', user.id, 12, 3600);
+    return this.codes.send(phase === 'old' ? old : next, phase === 'old' ? 'phone-old' : 'phone-new', request.socket.remoteAddress ?? 'unknown', true, scope);
+  }
+
+  async verifyOldPhone(request: IncomingMessage, body: Record<string, unknown>) {
+    const { old, scope } = await this.phoneChange(request, body.phone);
+    return this.codes.confirmOldPhone(old, body.code, scope);
+  }
+
+  async updatePhone(request: IncomingMessage, body: Record<string, unknown>) {
+    const { user, old, next, scope } = await this.phoneChange(request, body.phone);
+    await this.codes.requireOldPhoneProof(scope, body.proof);
+    await this.codes.confirm(next, 'phone-new', body.code, scope);
+    return account(await accountQuery(this.db.$transaction(async (tx) => {
+      const result = await tx.user.updateMany({ where: { id: user.id, phone: old.value }, data: { phone: next.value } });
+      if (!result.count) throw new ConflictException('原手机号已发生变化，请刷新后重试。');
+      const tokenHash = readAccess(request)?.sid;
+      await tx.session.deleteMany({ where: { userId: user.id, tokenHash: { not: tokenHash } } });
+      return tx.user.findUniqueOrThrow({ where: { id: user.id }, select: accountSelection });
+    })).catch((error: unknown) => {
+      if (databaseErrorCode(error) === 'P2002') throw new ConflictException('该手机号已绑定其他账号。');
+      throw error;
+    }));
   }
 }

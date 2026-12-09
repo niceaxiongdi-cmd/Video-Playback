@@ -1,4 +1,5 @@
 import type { VideoRecord } from '@platform/shared';
+import { sessionExpiredEvent } from './auth-navigation';
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -40,9 +41,11 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   };
   if (path === '/auth/logout' && refreshInFlight) await refreshInFlight.catch(() => {});
   let response = await send();
-  if (response.status === 401 && (!path.startsWith('/auth/') || path === '/auth/me') && !signal?.aborted) {
+  const usesSession = !path.startsWith('/auth/') || path === '/auth/me' || path.startsWith('/auth/me/phone');
+  if (response.status === 401 && usesSession && !signal?.aborted) {
     await refreshSession();
     response = await send();
+    if (response.status === 401 && !signal?.aborted) window.dispatchEvent(new Event(sessionExpiredEvent));
   }
   if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
   if (response.status === 204) return undefined as T;
@@ -54,7 +57,11 @@ export async function uploadSource(id: string, file: File, type: string, progres
   catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error;
     await refreshSession();
-    return putSource(id, file, type, progress);
+    try { return await putSource(id, file, type, progress); }
+    catch (retryError) {
+      if (retryError instanceof ApiError && retryError.status === 401) window.dispatchEvent(new Event(sessionExpiredEvent));
+      throw retryError;
+    }
   }
 }
 

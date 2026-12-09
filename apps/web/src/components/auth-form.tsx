@@ -7,17 +7,18 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { Account, AuthChannel } from '@platform/shared';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
+import { authPage } from '@/lib/auth-navigation';
 import { heroArtwork } from '@/lib/catalog';
 
 type AuthMode = AuthChannel | 'code';
 type CodeReceipt = { retryAfterSeconds: number; delivery: 'console' | 'provider' };
 
-export function AuthForm({ register = false, testAccount }: { register?: boolean; testAccount?: Readonly<{ phone: string; password: string }> }) {
+export function AuthForm({ register = false, testAccount, nextPath }: { register?: boolean; testAccount?: Readonly<{ phone: string; password: string }>; nextPath?: string }) {
   const router = useRouter();
   const { setUser } = useAccount();
   const [mode, setMode] = useState<AuthMode>('phone');
-  const [contacts, setContacts] = useState({ phone: testAccount?.phone ?? '', email: '', code: '' });
-  const [passwords, setPasswords] = useState({ phone: testAccount?.password ?? '', email: '' });
+  const [identifier, setIdentifier] = useState(testAccount?.phone ?? '');
+  const [password, setPassword] = useState(testAccount?.password ?? '');
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -27,8 +28,6 @@ export function AuthForm({ register = false, testAccount }: { register?: boolean
   const contactInput = useRef<HTMLInputElement>(null);
   const action = register ? '注册' : '登录';
   const channel = mode === 'email' ? 'email' : 'phone';
-  const contactField = mode === 'code' ? 'code' : channel;
-  const identifier = contacts[contactField];
   const needsCode = register || mode === 'code';
   const contactKey = `${channel}:${identifier.trim()}`;
   const activeReceipt = receipt?.contact === contactKey ? receipt : null;
@@ -46,7 +45,10 @@ export function AuthForm({ register = false, testAccount }: { register?: boolean
   }, [countingDown]);
 
   function chooseMode(next: AuthMode) {
+    if (next === mode || locked) return;
     setMode(next);
+    setIdentifier('');
+    setPassword('');
     setVisible(false);
     setFeedback('');
   }
@@ -88,7 +90,7 @@ export function AuthForm({ register = false, testAccount }: { register?: boolean
         },
       });
       setUser(user);
-      router.push('/profile?tab=account');
+      router.replace(nextPath ?? (register ? '/profile' : '/'));
     } catch (error) {
       setFeedback((error as Error).message);
     } finally {
@@ -122,7 +124,7 @@ export function AuthForm({ register = false, testAccount }: { register?: boolean
                 autoComplete={register ? (channel === 'phone' ? 'tel' : 'email') : 'username'}
                 placeholder={channel === 'phone' ? '输入手机号，例如 +86 13800138000' : 'name@example.com'}
                 required maxLength={channel === 'phone' ? 30 : 254} disabled={locked} value={identifier}
-                onChange={(event) => { setContacts({ ...contacts, [contactField]: event.target.value }); setFeedback(''); }} />
+                onChange={(event) => { setIdentifier(event.target.value); setFeedback(''); }} />
             </label>
             {needsCode && <div className="auth-code-row">
               <label>{channel === 'phone' ? '短信验证码' : '邮箱验证码'}
@@ -135,10 +137,10 @@ export function AuthForm({ register = false, testAccount }: { register?: boolean
             {register && codeStatus && <p className="auth-code-status" role="status">{codeStatus}</p>}
             {mode !== 'code' && <div className="auth-password">
               <label>密码<input name="password" type={visible ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} required minLength={register ? 8 : undefined} maxLength={128} disabled={locked} placeholder={register ? '至少 8 个字符' : '输入密码'}
-                value={register ? undefined : passwords[channel]} onChange={register ? undefined : (event) => setPasswords({ ...passwords, [channel]: event.target.value })} /></label>
+                value={password} onChange={(event) => setPassword(event.target.value)} /></label>
               <button type="button" className="icon-button" aria-label={visible ? '隐藏密码' : '显示密码'} disabled={locked} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={18} /> : <Eye size={18} />}</button>
             </div>}
-            {register && <label>确认密码<input name="confirmation" type={visible ? 'text' : 'password'} autoComplete="new-password" required maxLength={128} disabled={locked} /></label>}
+            {register && <label>确认密码<input key={mode} name="confirmation" type={visible ? 'text' : 'password'} autoComplete="new-password" required maxLength={128} disabled={locked} /></label>}
             <button className="button button-primary" type="submit" disabled={locked}>{busy ? `${action}中…` : action}<ArrowUpRight size={17} /></button>
             {register && feedback && <p className="form-status" role="alert">{feedback}</p>}
             {!register && <div className="auth-login-feedback">
@@ -151,7 +153,7 @@ export function AuthForm({ register = false, testAccount }: { register?: boolean
             <span>手机号 <code>{testAccount.phone}</code></span>
             <span>密码 <code>{testAccount.password}</code></span>
           </div>}
-          <p className="auth-switch">{register ? '已有账户？' : '还没有账户？'} <Link href={register ? '/login' : '/register'}>{register ? '去登录' : '去注册'}</Link></p>
+          <p className="auth-switch">{register ? '已有账户？' : '还没有账户？'} <Link href={authPage(register ? '/login' : '/register', nextPath)}>{register ? '去登录' : '去注册'}</Link></p>
         </div>
       </div>
     </section>

@@ -1,0 +1,36 @@
+.menu { position: relative; flex: none; }
+.trigger[aria-expanded="true"] { border-color: var(--accent); }
+
+.panel {
+  position: absolute;
+  inset: calc(100% + 10px) 0 auto auto;
+  width: min(208px, calc(100vw - 2 * var(--gutter)));
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 10px 26px #231b3b24;
+}
+
+.name { padding: 6px 10px 8px; font-weight: 730; overflow-wrap: anywhere; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  text-align: start;
+  font-weight: 620;
+}
+.item svg { flex: none; }
+.item:hover, .item:focus-visible { background: var(--surface-raised); }
+.session { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+.logout, .error { color: #c52e43; }
+.error { padding: 4px 10px; font-size: 12px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel:not([hidden]) { animation: slide-in .16s ease-out; }
+  @keyframes slide-in { from { opacity: 0; transform: translateY(-6px); } }
+}

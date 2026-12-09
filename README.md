@@ -52,31 +52,50 @@ Invoke-RestMethod http://localhost:3000/api/health
 
 更新已有本地数据库时，先执行 `npm run db:deploy`，再重启开发服务。Compose 的 `init` 服务会在启动时应用迁移。手机号可以填写国际区号，中国大陆 11 位手机号可直接输入。
 
-本机使用 `npm run dev` 时，验证码默认显示在运行 API 的终端。要实际发送，请将 `AUTH_CODE_DELIVERY` 设为 `provider`，配好至少 32 字节的随机 `AUTH_CODE_SECRET`，然后配置发送渠道。
+本机使用 `npm run dev` 时，验证码默认显示在运行 API 的终端。要实际发送，请将 `AUTH_CODE_DELIVERY` 设为 `provider`，配好至少 32 字节的随机 `AUTH_CODE_SECRET`，然后配置发送渠道。也可用 `AUTH_EMAIL_CODE_DELIVERY=provider` 仅启用邮件真实发送，短信仍使用 `AUTH_CODE_DELIVERY` 的设置。
 
 | 渠道 | 配置项 |
 | --- | --- |
-| 短信 | `AUTH_TWILIO_ACCOUNT_SID`、`AUTH_TWILIO_AUTH_TOKEN`、`AUTH_TWILIO_MESSAGING_SERVICE_SID`。发送服务需支持目标号码所在地区。 |
+| 阿里云短信 | `AUTH_SMS_PROVIDER=aliyun`、RAM AccessKey、短信签名和验证码模板。支持中国大陆手机号。 |
+| Twilio 短信 | `AUTH_SMS_PROVIDER=twilio`、`AUTH_TWILIO_ACCOUNT_SID`、`AUTH_TWILIO_AUTH_TOKEN`、`AUTH_TWILIO_MESSAGING_SERVICE_SID`。发送服务需支持目标号码所在地区。 |
 | 个人 QQ 邮箱 | `AUTH_EMAIL_PROVIDER=qq`、`AUTH_QQ_SMTP_USER`、`AUTH_QQ_SMTP_AUTH_CODE`。 |
 | Resend 邮件 | `AUTH_EMAIL_PROVIDER=resend`、`AUTH_RESEND_API_KEY`、`AUTH_RESEND_FROM`。发件地址使用已验证的域名。 |
 
 配置可写入项目根目录的 `.env`，或通过服务端环境变量注入。验证码 5 分钟内有效，成功使用后立即失效。重发间隔 60 秒，每个验证码最多允许 5 次错误尝试。
 
+### 使用阿里云短信发送验证码
+
+在阿里云短信服务控制台准备已审核的短信签名、带 `${code}` 变量的通用验证码模板，并创建有 `dysms:SendSms` 权限的 RAM 凭证。登录、注册和更换手机号共用这个模板。 [阿里云短信 SDK 文档](https://help.aliyun.com/zh/sms/developer-reference/using-typescript-openapi-example)
+
+在根目录执行 `npm install` 安装 SDK。本地开发在 `.env` 配置，Docker Desktop 的 `yoho-video` 项目在 `.env.yoho` 配置。
+
+```dotenv
+AUTH_CODE_DELIVERY=provider
+AUTH_CODE_SECRET=
+AUTH_SMS_PROVIDER=aliyun
+ALIBABA_CLOUD_ACCESS_KEY_ID=
+ALIBABA_CLOUD_ACCESS_KEY_SECRET=
+AUTH_ALIYUN_SMS_SIGN_NAME=
+AUTH_ALIYUN_SMS_TEMPLATE_CODE=
+```
+
+如果 `AUTH_CODE_SECRET` 为空，可生成一个至少 32 字节的随机值。AccessKey 只填入服务端配置。重启开发服务应用配置，或按上文的 Compose 命令重新构建和启动容器。运行 `npm run test:auth-sms` 可用模拟 SDK 验证验证码发送和失败处理。页面上的本地测试账号使用密码登录，短信测试需使用可接收验证码的手机号。
+
 ### 使用个人 QQ 邮箱发送注册验证码
 
 在 QQ 邮箱设置中开启 SMTP 服务并生成授权码。发件账号填写完整邮箱地址，密码字段填写 SMTP 授权码。项目通过 `smtp.qq.com:465` 建立 TLS 连接。[QQ 邮箱 SMTP 设置](https://developer.cloud.tencent.com/article/2177098)
 
-在项目根目录的 `.env` 中加入以下配置。授权码和验证码签名密钥都只在服务端使用。
+本地开发将以下配置写入项目根目录的 `.env`，使用 Docker Desktop 的 `yoho-video` 时写入 `.env.yoho`。授权码和验证码签名密钥都只在服务端使用。应用通过 SMTP 发信，无需额外安装邮箱依赖。
 
 ```dotenv
-AUTH_CODE_DELIVERY=provider
+AUTH_EMAIL_CODE_DELIVERY=provider
 AUTH_CODE_SECRET=
 AUTH_EMAIL_PROVIDER=qq
 AUTH_QQ_SMTP_USER=
 AUTH_QQ_SMTP_AUTH_CODE=
 ```
 
-可用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成 `AUTH_CODE_SECRET`。运行 `npm run test:auth-email` 可测试 QQ SMTP 握手参数、注册邮件、授权失败和发送失败。测试使用本地模拟 SMTP，无需真实邮箱授权码。
+可用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成 `AUTH_CODE_SECRET`。重启服务后，在注册页选择「邮箱注册」并点击「发送验证码」。运行 `npm run test:auth-email` 可用模拟 SMTP 检查注册邮件、授权失败和服务器拒收。
 
 ## 上传与发布
 

@@ -15,9 +15,15 @@ x-server: &server
     SESSION_JWT_SECRET: ${SESSION_JWT_SECRET:-}
     AUTH_CODE_DELIVERY: provider
     AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:-}
+    AUTH_SMS_PROVIDER: ${AUTH_SMS_PROVIDER:-twilio}
+    ALIBABA_CLOUD_ACCESS_KEY_ID: ${ALIBABA_CLOUD_ACCESS_KEY_ID:-}
+    ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${ALIBABA_CLOUD_ACCESS_KEY_SECRET:-}
+    AUTH_ALIYUN_SMS_SIGN_NAME: ${AUTH_ALIYUN_SMS_SIGN_NAME:-}
+    AUTH_ALIYUN_SMS_TEMPLATE_CODE: ${AUTH_ALIYUN_SMS_TEMPLATE_CODE:-}
     AUTH_TWILIO_ACCOUNT_SID: ${AUTH_TWILIO_ACCOUNT_SID:-}
     AUTH_TWILIO_AUTH_TOKEN: ${AUTH_TWILIO_AUTH_TOKEN:-}
     AUTH_TWILIO_MESSAGING_SERVICE_SID: ${AUTH_TWILIO_MESSAGING_SERVICE_SID:-}
+    AUTH_EMAIL_CODE_DELIVERY: ${AUTH_EMAIL_CODE_DELIVERY:-}
     AUTH_EMAIL_PROVIDER: ${AUTH_EMAIL_PROVIDER:-resend}
     AUTH_QQ_SMTP_USER: ${AUTH_QQ_SMTP_USER:-}
     AUTH_QQ_SMTP_AUTH_CODE: ${AUTH_QQ_SMTP_AUTH_CODE:-}
@@ -45,7 +51,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -55,13 +61,13 @@ services:
     restart: unless-stopped
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:-yoho-video-local-redis}
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-yoho-video-local-redis}"]
+    command: [ "redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-yoho-video-local-redis}" ]
     ports:
       - "127.0.0.1:${YOHO_REDIS_PORT:-6380}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -69,7 +75,7 @@ services:
   minio:
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     restart: unless-stopped
-    command: ["server", "/data", "--console-address", ":9001"]
+    command: [ "server", "/data", "--console-address", ":9001" ]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-video-local-admin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-video-local-storage}
@@ -80,14 +86,14 @@ services:
     volumes:
       - minio-data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: [ "CMD", "mc", "ready", "local" ]
       interval: 5s
       timeout: 3s
       retries: 15
 
   init:
     <<: *server
-    command: ["sh", "-c", "npm run db:deploy && node apps/server/dist/storage-init.js"]
+    command: [ "sh", "-c", "npm run db:deploy && node apps/server/dist/storage-init.js" ]
     depends_on:
       postgres:
         condition: service_healthy
@@ -105,7 +111,7 @@ services:
     ports:
       - "127.0.0.1:${YOHO_API_PORT:-4001}:4000"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -118,7 +124,7 @@ services:
       dockerfile: infrastructure/docker/Dockerfile
       target: web
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -136,13 +142,13 @@ services:
       server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/api/health"]
+      test: [ "CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/api/health" ]
       interval: 10s
       timeout: 5s
       retries: 6
 
   worker:
-    profiles: ["media-tools"]
+    profiles: [ "media-tools" ]
     build: ./apps/worker
 
 volumes:

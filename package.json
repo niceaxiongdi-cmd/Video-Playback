@@ -11,6 +11,7 @@
     "build": "npm run build -w @platform/database && npm run build -w @platform/server && npm run build -w @platform/web",
     "typecheck": "npm run build -w @platform/database && npm run typecheck -w @platform/server && npm run typecheck -w @platform/web",
     "test:auth-email": "npm run build -w @platform/database && npm run build -w @platform/server && node --test apps/server/test/auth-email.test.cjs",
+    "test:auth-sms": "npm run build -w @platform/database && npm run build -w @platform/server && node --test apps/server/test/auth-sms.test.cjs",
     "db:deploy": "npm run migrate:deploy -w @platform/database",
     "db:validate": "npm run validate -w @platform/database",
     "admin:grant": "npm run admin:grant -w @platform/server --"

@@ -1,20 +1,24 @@
 'use client';
 
 import type { Account } from '@platform/shared';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from './api';
+import { sessionExpiredEvent } from './auth-navigation';
 
 const AccountContext = createContext<{
   user: Account | null;
   loading: boolean;
   error: string;
   setUser: (user: Account | null) => void;
-}>({ user: null, loading: true, error: '', setUser: () => {} });
+  retry: () => void;
+  logout: () => Promise<void>;
+}>({ user: null, loading: true, error: '', setUser: () => {}, retry: () => {}, logout: async () => {} });
 
 export function AccountProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const sequence = useRef(0);
 
   useEffect(() => {
@@ -31,13 +35,31 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       if (!controller.signal.aborted && sequence.current === version) setLoading(false);
     });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
-  return <AccountContext.Provider value={{ user, loading, error, setUser(next) {
+  const changeUser = useCallback((next: Account | null) => {
     ++sequence.current;
     setError('');
     setLoading(false);
     setUser(next);
+  }, []);
+
+  useEffect(() => {
+    const expire = () => changeUser(null);
+    window.addEventListener(sessionExpiredEvent, expire);
+    return () => window.removeEventListener(sessionExpiredEvent, expire);
+  }, [changeUser]);
+
+  return <AccountContext.Provider value={{ user, loading, error, setUser: changeUser, retry() {
+    setError('');
+    setLoading(true);
+    setAttempt((previous) => previous + 1);
+  }, async logout() {
+    await api('/auth/logout', { method: 'POST' });
+    ++sequence.current;
+    setUser(null);
+    setLoading(true);
+    window.location.replace('/login');
   } }}>{children}</AccountContext.Provider>;
 }
 

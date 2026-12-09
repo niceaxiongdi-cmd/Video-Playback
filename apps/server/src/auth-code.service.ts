@@ -1,6 +1,7 @@
-import { BadRequestException, HttpException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import type { CodePurpose } from '@platform/shared';
+import { BadRequestException, ForbiddenException, HttpException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import type { AuthChannel, CodePurpose } from '@platform/shared';
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
+import { sendAliyunSms } from './aliyun-sms.js';
 import type { AuthContact } from './auth-contact.js';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { qqSmtpConfig, sendQqSmtp } from './qq-smtp.js';
@@ -9,6 +10,7 @@ const resendAfter = 60;
 const expiresAfter = 300;
 const maxAttempts = 5;
 const redisUnavailable = '账户服务暂时无法使用 Redis，请检查 Redis 服务后重试。';
+type VerificationPurpose = CodePurpose | 'phone-old' | 'phone-new';
 
 const consumeCode = `
 local digest = redis.call('HGET', KEYS[1], 'digest')
@@ -31,21 +33,24 @@ export class AuthCodeService {
 
   private get redis() { return this.infrastructure.redis; }
 
-  private get consoleDelivery() {
+  get consoleDelivery() { return this.usesConsole('phone'); }
+
+  private usesConsole(channel: AuthChannel) {
     const host = process.env.API_HOST ?? '127.0.0.1';
-    const selected = process.env.AUTH_CODE_DELIVERY || (process.env.FRAME_DEV === '1' ? 'console' : 'provider');
+    const override = channel === 'email' ? process.env.AUTH_EMAIL_CODE_DELIVERY : undefined;
+    const selected = override || process.env.AUTH_CODE_DELIVERY || (process.env.FRAME_DEV === '1' ? 'console' : 'provider');
     return selected === 'console' && process.env.NODE_ENV !== 'production' && ['127.0.0.1', '::1', 'localhost'].includes(host);
   }
 
-  private digest(value: string) {
+  private digest(value: string, channel: AuthChannel = 'phone') {
     const secret = process.env.AUTH_CODE_SECRET;
     if (secret && Buffer.byteLength(secret) >= 32) return createHmac('sha256', secret).update(value).digest('hex');
-    if (this.consoleDelivery) return createHmac('sha256', this.localSecret).update(value).digest('hex');
+    if (this.usesConsole(channel)) return createHmac('sha256', this.localSecret).update(value).digest('hex');
     throw new ServiceUnavailableException('验证码服务尚未配置。');
   }
 
   private contactKey(contact: AuthContact) {
-    return this.digest(`contact:${contact.channel}:${contact.value}`);
+    return this.digest(`contact:${contact.channel}:${contact.value}`, contact.channel);
   }
 
   async limit(action: string, identity: string, max: number, window = 60) {
@@ -55,7 +60,11 @@ export class AuthCodeService {
     if (Number(result[0][1]) > max) throw new HttpException('操作过于频繁，请稍后再试。', 429);
   }
 
-  async send(contact: AuthContact, purpose: CodePurpose, remoteAddress: string, deliver: boolean) {
+  async send(contact: AuthContact, purpose: VerificationPurpose, remoteAddress: string, deliver: boolean, scope?: string) {
+    const consoleDelivery = this.usesConsole(contact.channel);
+    if (!consoleDelivery && contact.channel === 'phone' && process.env.AUTH_SMS_PROVIDER === 'aliyun' && !/^\+861[3-9]\d{9}$/.test(contact.value)) {
+      throw new BadRequestException('当前短信服务仅支持中国大陆手机号。');
+    }
     const identity = this.contactKey(contact);
     await this.limit('code-address', remoteAddress, 90, 600);
     const reserved = await this.redis.set(`frame:auth:code-cooldown:${identity}`, '1', 'EX', resendAfter, 'NX')
@@ -64,33 +73,70 @@ export class AuthCodeService {
     await this.limit('code-contact', identity, 6, 3600);
     if (deliver) {
       const code = String(randomInt(1_000_000)).padStart(6, '0');
-      const key = `frame:auth:code:${purpose}:${identity}`;
-      const digest = this.digest(`${purpose}:${identity}:${code}`);
-      await this.deliver(contact, purpose, code);
+      const key = this.codeKey(purpose, identity, scope);
+      const digest = this.codeDigest(purpose, identity, code, contact.channel, scope);
+      await this.deliver(contact, purpose, code, consoleDelivery);
       const result = await this.redis.multi().hset(key, { digest, attempts: 0 }).expire(key, expiresAfter).exec().catch(() => null);
       if (!result || result.some(([error]) => error)) throw new ServiceUnavailableException(redisUnavailable);
     }
-    return { retryAfterSeconds: resendAfter, delivery: this.consoleDelivery ? 'console' : 'provider' } as const;
+    return { retryAfterSeconds: resendAfter, delivery: consoleDelivery ? 'console' : 'provider' } as const;
   }
 
-  async confirm(contact: AuthContact, purpose: CodePurpose, codeInput: unknown) {
+  private codeKey(purpose: VerificationPurpose, identity: string, scope?: string) {
+    return `frame:auth:code:${purpose}:${identity}${scope ? `:${this.digest(scope)}` : ''}`;
+  }
+
+  private codeDigest(purpose: VerificationPurpose, identity: string, code: string, channel: AuthChannel, scope?: string) {
+    return this.digest(`${purpose}:${identity}:${code}${scope ? `:${this.digest(scope)}` : ''}`, channel);
+  }
+
+  async confirm(contact: AuthContact, purpose: VerificationPurpose, codeInput: unknown, scope?: string) {
     const code = typeof codeInput === 'string' ? codeInput.trim() : '';
     if (!/^\d{6}$/.test(code)) throw new BadRequestException('请输入 6 位验证码。');
     const identity = this.contactKey(contact);
-    const digest = this.digest(`${purpose}:${identity}:${code}`);
-    const result = await this.redis.eval(consumeCode, 1, `frame:auth:code:${purpose}:${identity}`, digest, maxAttempts)
+    const key = this.codeKey(purpose, identity, scope);
+    const digest = this.codeDigest(purpose, identity, code, contact.channel, scope);
+    const result = await this.redis.eval(consumeCode, 1, key, digest, maxAttempts)
       .catch(() => { throw new ServiceUnavailableException(redisUnavailable); });
-    if (result !== 1) throw new UnauthorizedException('验证码错误或已失效，请检查或重新获取。');
+    if (result !== 1) {
+      const message = '验证码错误或已失效，请检查或重新获取。';
+      throw scope ? new BadRequestException(message) : new UnauthorizedException(message);
+    }
   }
 
-  private async deliver(contact: AuthContact, purpose: CodePurpose, code: string) {
-    if (this.consoleDelivery) {
+  async confirmOldPhone(contact: AuthContact, code: unknown, scope: string) {
+    await this.confirm(contact, 'phone-old', code, scope);
+    const proof = randomBytes(32).toString('hex');
+    await this.redis.set(`frame:auth:phone-proof:${this.digest(proof)}`, this.digest(scope), 'EX', 600)
+      .catch(() => { throw new ServiceUnavailableException(redisUnavailable); });
+    return { proof, expiresInSeconds: 600 };
+  }
+
+  async requireOldPhoneProof(scope: string, proof: unknown) {
+    const rejected = () => new ForbiddenException('原手机号验证已失效，请重新验证。');
+    if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) throw rejected();
+    const verified = await this.redis.get(`frame:auth:phone-proof:${this.digest(proof)}`)
+      .catch(() => { throw new ServiceUnavailableException(redisUnavailable); });
+    if (verified !== this.digest(scope)) throw rejected();
+  }
+
+  private async deliver(contact: AuthContact, purpose: VerificationPurpose, code: string, consoleDelivery: boolean) {
+    if (consoleDelivery) {
       const suffix = contact.channel === 'phone' ? contact.value.slice(-4) : `${contact.value[0]}***@${contact.value.split('@')[1]}`;
       console.info(`[auth:dev-code] ${purpose} ${contact.channel} ${suffix}: ${code}`);
       return;
     }
 
-    const action = purpose === 'login' ? '登录' : '注册';
+    const smsProvider = process.env.AUTH_SMS_PROVIDER || 'twilio';
+    if (contact.channel === 'phone' && smsProvider === 'aliyun') {
+      await sendAliyunSms(contact.value, code, this.logger);
+      return;
+    }
+    if (contact.channel === 'phone' && smsProvider !== 'twilio') {
+      throw new ServiceUnavailableException('短信验证码发送渠道配置无效。');
+    }
+
+    const action = { login: '登录', register: '注册', 'phone-old': '更换手机号（原号码验证）', 'phone-new': '更换手机号（新号码绑定）' }[purpose];
     const message = `SoraPlay ${action}验证码：${code}。5 分钟内有效，请勿转发。`;
     const emailProvider = process.env.AUTH_EMAIL_PROVIDER || 'resend';
     if (contact.channel === 'email' && emailProvider === 'qq') {

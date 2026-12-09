@@ -17,7 +17,11 @@ export function developmentAccountBlocked(id: string) {
 }
 
 export function isDevelopmentCredentials(phone: string, password: string) {
-  return developmentAccountEnabled() && phone === developmentAccountPhone && password === developmentAccount.password;
+  return phone === developmentAccountPhone && isDevelopmentPassword(password);
+}
+
+export function isDevelopmentPassword(password: unknown): password is string {
+  return developmentAccountEnabled() && password === developmentAccount.password;
 }
 
 export async function ensureDevelopmentAccount(db: ReturnType<typeof createDatabaseClient>) {

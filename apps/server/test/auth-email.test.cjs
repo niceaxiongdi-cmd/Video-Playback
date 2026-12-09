@@ -14,6 +14,7 @@ function setup(t, overrides = {}) {
   const values = {
     AUTH_EMAIL_PROVIDER: 'qq',
     AUTH_CODE_DELIVERY: 'provider',
+    AUTH_EMAIL_CODE_DELIVERY: '',
     AUTH_CODE_SECRET: 'fixture-secret-for-registration-tests-only',
     AUTH_QQ_SMTP_USER: sender,
     AUTH_QQ_SMTP_AUTH_CODE: authorizationCode,
@@ -111,6 +112,23 @@ test('requires a QQ SMTP authorization code without opening a connection', async
   await assert.rejects(service.send(recipient, 'register', 'test-localhost', true), { message: 'QQ 邮箱发送服务尚未配置。' });
   assert.equal(connect.mock.callCount(), 0);
   assert.equal(challenges.size, 0);
+});
+
+test('allows real email delivery while local SMS still uses the console', async (t) => {
+  const { service } = setup(t, {
+    API_HOST: '127.0.0.1', NODE_ENV: 'test', AUTH_CODE_DELIVERY: 'console', AUTH_EMAIL_CODE_DELIVERY: 'provider',
+  });
+  const smtp = mockSmtp(t, [
+    '250 ready\r\n', '334 username\r\n', '334 password\r\n', '235 authorized\r\n',
+    '250 sender accepted\r\n', '250 recipient accepted\r\n', '354 go ahead\r\n', '250 queued\r\n', '221 goodbye\r\n',
+  ]);
+  const log = t.mock.method(console, 'info', () => {});
+  assert.equal((await service.send(recipient, 'register', 'test-localhost', true)).delivery, 'provider');
+  assert.equal(log.mock.callCount(), 0);
+  const phone = { channel: 'phone', value: '+12025550113' };
+  assert.equal((await service.send(phone, 'register', 'test-localhost', true)).delivery, 'console');
+  assert.match(log.mock.calls[0].arguments[0], /\[auth:dev-code\] register phone 0113: \d{6}/);
+  assert.equal(smtp.connect.mock.callCount(), 1);
 });
 
 test('does not enable a registration code when QQ rejects the credentials', async (t) => {

@@ -146,7 +146,10 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
       <div className="upload-fields">
         <label><span className="required-field">标题</span><input name="title" placeholder="输入视频标题" defaultValue={initial?.title} maxLength={160} required disabled={busy} /></label>
         <label><span>简介</span><textarea name="description" placeholder="介绍一下你的视频内容…" rows={4} maxLength={2000} defaultValue={initial?.description} disabled={busy} /></label>
-        <label><span className="required-field">分区</span><select name="category" defaultValue={initial?.category ?? ''} required disabled={busy}><option value="" disabled>请选择视频分区</option>{categories.slice(1).map((category) => <option key={category}>{category}</option>)}</select></label>
+        <label><span className="required-field">分区</span><select name="category" defaultValue={initial?.category ?? ''} required disabled={busy}>
+          <option value="" disabled hidden>请选择视频分区</option>
+          {categories.slice(1).map((category) => <option key={category}>{category}</option>)}
+        </select></label>
         <label><span>标签</span><input name="tags" maxLength={110} placeholder="用逗号分隔，最多 5 个" defaultValue={initial?.tags.join(', ')} disabled={busy} /></label>
         <div className="upload-field-row"><strong>首帧</strong><div className="cover-preview">
           <span>{previewFrame ? <img src={previewFrame} alt="所选视频的首帧" /> : <ImageIcon size={20} aria-hidden="true" />}</span>

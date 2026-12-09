@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req, Res, StreamableFile, UnauthorizedException } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AuthService, requireAppRequest } from './auth.service.js';
 
@@ -48,6 +48,44 @@ export class AuthController {
   update(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
     return this.auth.update(request, body ?? {});
+  }
+
+  @Get('avatars/:id')
+  @Header('Cache-Control', 'public, max-age=300')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async avatar(@Param('id', new ParseUUIDPipe()) id: string) {
+    return new StreamableFile(await this.auth.avatar(id), { type: 'image/jpeg' });
+  }
+
+  @Post('me/phone/old-code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  oldPhoneCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.sendPhoneChangeCode(request, body ?? {}, 'old');
+  }
+
+  @Post('me/phone/verify-old')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  verifyOldPhone(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.verifyOldPhone(request, body ?? {});
+  }
+
+  @Post('me/phone/new-code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  newPhoneCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.sendPhoneChangeCode(request, body ?? {}, 'new');
+  }
+
+  @Patch('me/phone')
+  @Header('Cache-Control', 'no-store')
+  updatePhone(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.updatePhone(request, body ?? {});
   }
 
   @Post('logout')

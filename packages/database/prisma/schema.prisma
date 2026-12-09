@@ -52,6 +52,8 @@ model User {
   phone        String?        @unique @db.VarChar(16)
   passwordHash String
   displayName  String         @db.VarChar(80)
+  bio          String         @default("") @db.VarChar(160)
+  avatar       UserAvatar?
   roleId       String         @db.Uuid
   role         Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
   createdAt    DateTime       @default(now())
@@ -74,6 +76,13 @@ model Session {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model UserAvatar {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  image  Bytes
 }
 
 model Category {
