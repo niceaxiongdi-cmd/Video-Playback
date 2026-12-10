@@ -68,7 +68,10 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
     setFeedback('');
     try {
       const video = await api<VideoRecord>(savedId ? `/videos/${savedId}` : '/videos', {
-        method: savedId ? 'PATCH' : 'POST', body: { title: form.get('title'), description: form.get('description'), category: form.get('category'), tags },
+        method: savedId ? 'PATCH' : 'POST', body: {
+          title: form.get('title'), description: form.get('description'), category: form.get('category'), tags,
+          seriesName: form.get('seriesName'), episodeNumber: form.get('episodeNumber') ? Number(form.get('episodeNumber')) : null,
+        },
       });
       setSavedId(video.id);
       if (review) {
@@ -151,6 +154,8 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
           {categories.slice(1).map((category) => <option key={category}>{category}</option>)}
         </select></label>
         <label><span>标签</span><input name="tags" maxLength={110} placeholder="用逗号分隔，最多 5 个" defaultValue={initial?.tags.join(', ')} disabled={busy} /></label>
+        <label><span>系列名称（选填）</span><input name="seriesName" maxLength={120} placeholder="同一系列请填写同一个名称" defaultValue={draft?.seriesName ?? ''} disabled={busy} /></label>
+        <label><span>第几集（选填）</span><input name="episodeNumber" type="number" min={1} max={9999} step={1} defaultValue={draft?.episodeNumber ?? ''} disabled={busy} /></label>
         <div className="upload-field-row"><strong>首帧</strong><div className="cover-preview">
           <span>{previewFrame ? <img src={previewFrame} alt="所选视频的首帧" /> : <ImageIcon size={20} aria-hidden="true" />}</span>
           <p className="upload-helper">{previewFrame ? '本地视频首帧预览' : '选择文件后预览首帧'}</p>

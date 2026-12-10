@@ -11,11 +11,11 @@ import { CommentService } from './comment.service.js';
 import { MessagesController } from './messages.controller.js';
 import { MessagesService } from './messages.service.js';
 import { MessageSocket } from './message-socket.js';
-import { UsersController } from './users.controller.js';
+import { AdminUsersController, UsersController } from './users.controller.js';
 import { UsersService } from './users.service.js';
 
 @Module({
-  controllers: [HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController, UsersController, MessagesController],
+  controllers: [HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController, UsersController, AdminUsersController, MessagesController],
   providers: [InfrastructureService, AuthService, AuthCodeService, VideoService, CommentService, UsersService, MessagesService, MessageSocket],
 })
 export class AppModule {}

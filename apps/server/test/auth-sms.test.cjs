@@ -91,6 +91,20 @@ test('reports missing Aliyun settings without sending a request', async (t) => {
   assert.equal(calls.length, 0);
 });
 
+test('uses an Aliyun SMS code for password recovery once and only for the bound phone', async (t) => {
+  const { service, calls } = setup(t, () => ({ body: { code: 'OK' } }));
+  const scope = 'fixture-user:old-password';
+  await service.send(contact, 'password-reset', 'test-localhost', true, scope);
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 1);
+  const { code } = JSON.parse(calls[0].request.templateParam);
+  const otherPhone = { ...contact, value: '+8613800138001' };
+  await assert.rejects(service.confirm(otherPhone, 'password-reset', code, scope), { status: 400 });
+  await assert.rejects(service.confirm(contact, 'login', code, scope), { status: 401 });
+  await service.confirm(contact, 'password-reset', code, scope);
+  await assert.rejects(service.confirm(contact, 'password-reset', code, scope), { status: 400 });
+});
+
 test('does not send domestic SMS to an international number', async (t) => {
   const { service, calls } = setup(t, () => ({ body: { code: 'OK' } }));
   const international = { channel: 'phone', value: '+12025550113' };

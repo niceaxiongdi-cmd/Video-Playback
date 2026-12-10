@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useSyncExternalStore } from 'react';
+import type { Video } from './catalog';
 
 const key = 'frame-library-v1';
 const updateEvent = 'frame-library-update';
@@ -42,9 +43,11 @@ interface Library {
   history: Record<string, HistoryEntry>;
   drafts: Draft[];
   comments: LocalComment[];
+  watchLater: Video[];
+  dismissedVideos: string[];
 }
 
-const empty: Library = { favorites: [], likes: [], history: {}, drafts: [], comments: [] };
+const empty: Library = { favorites: [], likes: [], history: {}, drafts: [], comments: [], watchLater: [], dismissedVideos: [] };
 const emptySnapshot = JSON.stringify(empty);
 
 function snapshot() {
@@ -116,6 +119,20 @@ export function toggleFavorite(id: string) {
 
 export function toggleLike(id: string) {
   return toggleVideo('likes', id);
+}
+
+export function setWatchLater(video: Video, saved: boolean) {
+  return update((library) => {
+    const remaining = library.watchLater.filter((item) => item.id !== video.id);
+    return { ...library, watchLater: saved ? [video, ...remaining] : remaining };
+  });
+}
+
+export function setVideoDismissed(id: string, dismissed: boolean) {
+  return update((library) => {
+    const remaining = library.dismissedVideos.filter((item) => item !== id);
+    return { ...library, dismissedVideos: dismissed ? [...remaining, id] : remaining };
+  });
 }
 
 export function savePosition(id: string, position: number, duration: number, completed: boolean) {

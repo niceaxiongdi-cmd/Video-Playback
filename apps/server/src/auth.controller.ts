@@ -6,12 +6,34 @@ import { AuthService, requireAppRequest } from './auth.service.js';
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
+  @Get('development-login')
+  @Header('Cache-Control', 'no-store')
+  async developmentLogin() {
+    return { demo: await this.auth.canShowDemoCredentials() };
+  }
+
   @Post('code')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   code(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
     return this.auth.sendCode(request, body ?? {});
+  }
+
+  @Post('password-reset/code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  passwordResetCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.sendPasswordResetCode(request, body ?? {});
+  }
+
+  @Post('password-reset')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  passwordReset(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.resetPassword(request, response, body ?? {});
   }
 
   @Post('register')
@@ -48,6 +70,22 @@ export class AuthController {
   update(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
     return this.auth.update(request, body ?? {});
+  }
+
+  @Post('me/close/code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  sendCloseCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.sendCloseCode(request, body ?? {});
+  }
+
+  @Post('me/close')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  closeAccount(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.closeAccount(request, response, body ?? {});
   }
 
   @Get('avatars/:id')

@@ -1,5 +1,6 @@
 import { createDatabaseClient } from '@platform/database';
 import { authContact } from './auth-contact.js';
+import { developmentAccountId } from './development-account.js';
 
 async function grantAdmin() {
   const identifier = process.argv[2]?.trim();
@@ -10,8 +11,13 @@ async function grantAdmin() {
   const db = createDatabaseClient(connectionString);
   try {
     await db.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({ where: contact.channel === 'email' ? { email: contact.value } : { phone: contact.value } });
+      const user = await tx.user.findUnique({
+        where: contact.channel === 'email' ? { email: contact.value } : { phone: contact.value },
+        select: { id: true, role: { select: { key: true } } },
+      });
       if (!user) throw new Error('Register this account before granting the admin role.');
+      if (user.role.key === 'super_admin') return;
+      if (user.id === developmentAccountId) throw new Error('Grant administrator access to a registered account instead of the bundled demo account.');
       const role = await tx.role.upsert({ where: { key: 'admin' }, update: {}, create: { key: 'admin', name: '管理员' } });
       await tx.user.update({ where: { id: user.id }, data: { roleId: role.id } });
     });

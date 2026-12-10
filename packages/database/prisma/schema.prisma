@@ -46,9 +46,16 @@ model Role {
   users User[]
 }
 
+enum AccountStatus {
+  ACTIVE
+  BANNED
+  CLOSED
+}
+
 model User {
   id           String         @id @default(uuid()) @db.Uuid
-  uid          Int            @unique @default(autoincrement())
+  uid          BigInt         @unique @default(autoincrement())
+  status       AccountStatus  @default(ACTIVE)
   email        String?        @unique @db.VarChar(320)
   phone        String?        @unique @db.VarChar(16)
   passwordHash String
@@ -71,6 +78,7 @@ model User {
   followers    Follow[]       @relation("Followers")
   sentMessages DirectMessage[] @relation("SentMessages")
   receivedMessages DirectMessage[] @relation("ReceivedMessages")
+  videoReviewNotices VideoReviewNotice[]
 
   @@index([roleId])
 }
@@ -93,11 +101,13 @@ model DirectMessage {
   recipientId String   @db.Uuid
   body        String   @db.VarChar(2000)
   createdAt   DateTime @default(now())
+  readAt      DateTime?
   sender      User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
   recipient   User     @relation("ReceivedMessages", fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@index([senderId, createdAt, id])
   @@index([recipientId, createdAt, id])
+  @@index([recipientId, readAt, senderId])
   @@index([senderId, recipientId, createdAt, id])
 }
 
@@ -109,6 +119,22 @@ model Session {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model VideoReviewNotice {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  videoId   String   @db.Uuid
+  title     String   @db.VarChar(160)
+  approved  Boolean
+  createdAt DateTime @default(now())
+  readAt    DateTime?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt, id])
+  @@index([userId, readAt])
+  @@index([videoId])
 }
 
 model UserAvatar {
@@ -138,8 +164,11 @@ model Video {
   categoryId   String?        @db.Uuid
   title        String         @db.VarChar(160)
   description  String         @default("")
+  seriesName   String?        @db.VarChar(120)
+  episodeNumber Int?
   status       VideoStatus    @default(DRAFT)
   durationMs   Int?
+  clickCount   Int            @default(0)
   sourceName   String?        @db.VarChar(255)
   publishedAt  DateTime?
   deletedAt    DateTime?
@@ -154,6 +183,7 @@ model Video {
   favorites    Favorite[]
   watchHistory WatchHistory[]
   uploadTasks  UploadTask[]
+  reviewNotices VideoReviewNotice[]
 
   @@index([status, deletedAt, publishedAt, id])
   @@index([categoryId, status, deletedAt, publishedAt, id])

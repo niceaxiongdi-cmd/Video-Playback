@@ -1,12 +1,14 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
+import { isAdministrator } from '@platform/shared/account-role.js';
 import { ArrowUp, ArrowUpRight, Cloud, LogIn, LogOut, Menu, Play, Search, Settings, Shield, UploadCloud, UserRound, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AccountAvatar } from '@/components/account-avatar';
 import { MessageMenu } from '@/components/messages';
+import { SearchInput } from '@/components/search-input';
 import { AccountProvider, useAccount } from '@/lib/account';
 import { authPage, needsAccount } from '@/lib/auth-navigation';
 import { MessageConnection } from '@/lib/message-connection';
@@ -19,13 +21,16 @@ const links = [
   { href: '/?section=animation', label: '动画', section: 'animation' },
   { href: '/?section=ranking', label: '排行榜', section: 'ranking' },
 ] as const;
+const reviewLink = { href: '/admin?tab=review', label: '审核视频', section: 'review' };
 
 function scrollToTop() {
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function NavigationLinks({ active, mobile }: { active?: string; mobile?: boolean }) {
-  return <>{links.map(({ href, label, section }) => {
+  const { user } = useAccount();
+  const visibleLinks = isAdministrator(user?.role) ? [...links, reviewLink] : links;
+  return <>{visibleLinks.map(({ href, label, section }) => {
     const link = <Link key={href} href={href} scroll={false} onNavigate={scrollToTop} className="nav-link" aria-current={active === section ? 'page' : undefined}>{label}</Link>;
     return mobile ? <Dialog.Close key={href} asChild>{link}</Dialog.Close> : link;
   })}</>;
@@ -34,7 +39,8 @@ function NavigationLinks({ active, mobile }: { active?: string; mobile?: boolean
 function CurrentNavigation({ mobile }: { mobile?: boolean }) {
   const path = usePathname();
   const params = useSearchParams();
-  return <NavigationLinks active={path === '/' ? params.get('section') ?? '' : undefined} mobile={mobile} />;
+  const active = path === '/' ? params.get('section') ?? '' : undefined;
+  return <NavigationLinks active={path === '/admin' && params.get('tab') === 'review' ? reviewLink.section : active} mobile={mobile} />;
 }
 
 function Navigation({ mobile }: { mobile?: boolean }) {
@@ -88,7 +94,7 @@ function AccountMenu() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLAnchorElement>(null);
   const panelId = useId();
 
   useEffect(() => {
@@ -109,23 +115,27 @@ function AccountMenu() {
   }
 
   return <div className={styles.menu} ref={root}
+    onPointerEnter={(event) => { if (event.pointerType !== 'touch') setOpen(true); }}
+    onPointerLeave={(event) => { if (event.pointerType !== 'touch') setOpen(false); }}
     onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}
     onKeyDown={(event) => {
       if (!open || event.key !== 'Escape') return;
       event.preventDefault();
-      setOpen(false);
       trigger.current?.focus();
+      setOpen(false);
     }}>
-    <button ref={trigger} type="button" className={`avatar-button ${styles.trigger}`} aria-label="账户菜单" aria-controls={panelId} aria-expanded={open} onClick={() => setOpen((previous) => !previous)}>
+    <Link ref={trigger} href={user ? '/profile' : '/login'} className={`avatar-button ${styles.trigger}`}
+      aria-label={user ? '打开个人中心' : '登录 SoraPlay'} aria-controls={panelId} aria-expanded={open}
+      onFocus={() => setOpen(true)} onClick={() => setOpen(false)}>
       <AccountAvatar className={avatarStyles.header} src={user?.avatarUrl} name={user?.displayName} />
-    </button>
+    </Link>
     <nav className={styles.panel} id={panelId} aria-label="账户菜单" hidden={!open}>
       {user && <p className={styles.name}>{user.displayName}</p>}
       <Link className={styles.item} href="/profile" onClick={() => setOpen(false)}><UserRound size={17} aria-hidden="true" />个人中心</Link>
       <Link className={styles.item} href="/profile?tab=account" onClick={() => setOpen(false)}><Settings size={17} aria-hidden="true" />账户设置</Link>
-      {user?.role === 'admin' && <Link className={styles.item} href="/admin" onClick={() => setOpen(false)}><Shield size={17} aria-hidden="true" />管理后台</Link>}
+      {isAdministrator(user?.role) && <Link className={styles.item} href="/admin" onClick={() => setOpen(false)}><Shield size={17} aria-hidden="true" />管理后台</Link>}
       {user ? <div className={styles.session}>
         {error && <p className={styles.error} role="alert">{error}</p>}
         <button className={`${styles.item} ${styles.logout}`} type="button" disabled={busy} onClick={() => void signOut()}>
@@ -137,8 +147,9 @@ function AccountMenu() {
 }
 
 function Frame({ children }: { children: ReactNode }) {
+  const showHeader = usePathname() !== '/login';
   return <>
-    <header className="topbar">
+    {showHeader && <header className="topbar">
       <div className="topbar-inner">
         <Dialog.Root>
           <Dialog.Trigger asChild><button type="button" className="icon-button mobile-menu" aria-label="打开主导航"><Menu size={21} /></button></Dialog.Trigger>
@@ -158,7 +169,7 @@ function Frame({ children }: { children: ReactNode }) {
         <Navigation />
         <form className="top-search" action="/search" role="search">
           <Search size={17} aria-hidden="true" />
-          <input name="q" type="search" placeholder="搜索视频、昵称或 UID" aria-label="搜索视频、昵称或 UID" />
+          <SearchInput label="搜索视频、昵称或 UID" />
         </form>
         <div className="header-actions">
           <Link className="icon-button mobile-search" href="/search" aria-label="搜索"><Search size={19} /></Link>
@@ -167,8 +178,8 @@ function Frame({ children }: { children: ReactNode }) {
           <AccountMenu />
         </div>
       </div>
-    </header>
-    <main id="main-content" className="content">
+    </header>}
+    <main id="main-content" className={showHeader ? 'content' : 'content content-without-header'}>
       {children}
       <footer className="footer"><Link href="/">SoraPlay</Link><Link href="/admin">服务状态 <ArrowUpRight size={13} /></Link></footer>
     </main>

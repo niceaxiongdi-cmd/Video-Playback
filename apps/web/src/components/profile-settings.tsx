@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { maskPhone, prepareAvatar } from '@/lib/profile-details';
 import avatarStyles from './account-avatar.module.css';
 import { FollowPrivacy } from './social';
+import { ConfirmAction } from './confirm-action';
 
 export function ProfileEdit() {
   const { user } = useAccount();
@@ -92,6 +93,8 @@ function ProfileEditor({ user }: { user: Account }) {
 
 export function AccountSecurity({ user }: { user: Account }) {
   const { logout } = useAccount();
+  const router = useRouter();
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -116,7 +119,14 @@ export function AccountSecurity({ user }: { user: Account }) {
           : <Link className="text-link" href="/profile/bind/email" aria-label="去绑定邮箱">去绑定 <ChevronRight size={15} aria-hidden="true" /></Link>}
       </div>
       <FollowPrivacy key={user.id} user={user} />
-      <button className="button button-subtle" type="button" disabled={busy} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{busy ? '退出中…' : '退出登录'}</button>
+      <div className="form-actions">
+        <button className="button button-subtle" type="button" disabled={busy} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{busy ? '退出中…' : '退出登录'}</button>
+        <button className="button button-subtle danger-text" type="button" onClick={() => setConfirmingClose(true)}>注销账号</button>
+      </div>
+      <ConfirmAction open={confirmingClose} onClose={() => setConfirmingClose(false)} onConfirm={() => {
+        setConfirmingClose(false);
+        router.push('/profile/close');
+      }} title="注销账号" description="请先验证当前账号绑定的手机号或邮箱。验证后会再次请你确认。" label="前往验证" />
       {error && <p className="form-status" role="alert">{error}</p>}
     </section>
   );

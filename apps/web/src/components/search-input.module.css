@@ -1,0 +1,19 @@
+.root { position: relative; display: flex; flex: 1; min-width: 0; }
+.root > input { width: 100%; }
+.options {
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + 8px) 0 auto;
+  max-height: min(370px, 55vh);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.options p { padding: 5px 8px 2px; color: var(--muted); font-size: 12px; }
+.options a { display: grid; padding: 5px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.options a:hover, .options a[aria-selected='true'] { background: var(--surface-raised); color: var(--accent-dark); }
+.options small { color: var(--muted); }

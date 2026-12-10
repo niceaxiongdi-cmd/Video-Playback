@@ -30,13 +30,14 @@ function setup(t, overrides = {}) {
   Object.assign(process.env, values);
 
   const challenges = new Map();
+  const issued = Promise.withResolvers();
   const redis = {
     set: async () => 'OK',
     multi() {
       const operations = [];
       return {
         incr() { operations.push(() => 1); return this; },
-        hset(key, data) { operations.push(() => challenges.set(key, data)); return this; },
+        hset(key, data) { operations.push(() => { challenges.set(key, data); issued.resolve(); }); return this; },
         expire() { operations.push(() => 1); return this; },
         async exec() { return operations.map((operation) => [null, operation()]); },
       };
@@ -47,7 +48,7 @@ function setup(t, overrides = {}) {
       return 1;
     },
   };
-  return { service: new AuthCodeService({ redis }), challenges };
+  return { service: new AuthCodeService({ redis }), challenges, issued: issued.promise };
 }
 
 function mockSmtp(t, replies) {
@@ -112,6 +113,35 @@ test('requires a QQ SMTP authorization code without opening a connection', async
   await assert.rejects(service.send(recipient, 'register', 'test-localhost', true), { message: 'QQ 邮箱发送服务尚未配置。' });
   assert.equal(connect.mock.callCount(), 0);
   assert.equal(challenges.size, 0);
+});
+
+test('sends a scoped password reset code only for a deliverable email', { timeout: 5000 }, async (t) => {
+  const { service, challenges, issued } = setup(t);
+  const smtp = mockSmtp(t, [
+    '250 ready\r\n', '334 username\r\n', '334 password\r\n', '235 authorized\r\n',
+    '250 sender accepted\r\n', '250 recipient accepted\r\n', '354 go ahead\r\n', '250 queued\r\n', '221 goodbye\r\n',
+  ]);
+  const unknown = await service.send(recipient, 'password-reset', 'test-localhost', false);
+  assert.equal(smtp.connect.mock.callCount(), 0);
+  const scope = 'fixture-user:password-at-time-of-request';
+  assert.deepEqual(await service.send(recipient, 'password-reset', 'test-localhost', true, scope), unknown);
+  await issued;
+  const [headers, body] = smtp.commands[7].split('\r\n\r\n');
+  const subject = Buffer.from('SoraPlay 重置密码验证码').toString('base64');
+  assert.ok(headers.includes(`Subject: =?UTF-8?B?${subject}?=`));
+  const code = Buffer.from(body.slice(0, -3), 'base64').toString('utf8').match(/验证码：(\d{6})。/)?.[1];
+  assert.ok(code);
+  await assert.rejects(service.confirm(recipient, 'password-reset', code, 'fixture-user:different-password'));
+  await service.confirm(recipient, 'password-reset', code, scope);
+  assert.equal(challenges.size, 0);
+  await assert.rejects(service.confirm(recipient, 'password-reset', code, scope));
+});
+
+test('does not expose password reset codes through development console delivery', async (t) => {
+  const { service } = setup(t, { API_HOST: '127.0.0.1', NODE_ENV: 'test', AUTH_EMAIL_CODE_DELIVERY: 'console' });
+  const log = t.mock.method(console, 'info', () => {});
+  await assert.rejects(service.send(recipient, 'password-reset', 'test-localhost', true), { message: '找回密码需要启用邮件发送服务。' });
+  assert.equal(log.mock.callCount(), 0);
 });
 
 test('allows real email delivery while local SMS still uses the console', async (t) => {

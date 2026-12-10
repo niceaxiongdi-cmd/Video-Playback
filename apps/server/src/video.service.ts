@@ -1,6 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
-import type { Prisma } from '@platform/database';
-import type { Account, CatalogTerm, PageResult, VideoCategory, VideoRecord } from '@platform/shared';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, StreamableFile, UnsupportedMediaTypeException } from '@nestjs/common';
+import { Prisma } from '@platform/database';
+import type { Account, CatalogTerm, PageResult, VideoCategory, VideoEngagement, VideoEpisode, VideoRecommendationCandidates, VideoRecord } from '@platform/shared';
+import { isAdministrator } from '@platform/shared/account-role.js';
+import { randomSample, recommendationLimit } from '@platform/shared/recommendation-sample.js';
+import { formatUid } from '@platform/shared/user-uid.js';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, open, rm } from 'node:fs/promises';
@@ -11,16 +14,19 @@ import { pipeline } from 'node:stream/promises';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
 import { videoHeight } from './video-height.js';
+import { extractPoster } from './video-poster.js';
 
 const maxUpload = 100 * 1024 * 1024;
 const categories: Record<VideoCategory, string> = { 旅行: 'travel', 自然: 'nature', 城市: 'city', 动画: 'animation', 生活: 'life', 科技: 'technology' };
 const editable = ['DRAFT', 'REJECTED'] as const;
 const latestSource = { where: { kind: 'SOURCE' }, orderBy: { createdAt: 'desc' }, take: 1 } as const;
 const listing = {
-  id: true, title: true, description: true, status: true, sourceName: true, updatedAt: true, publishedAt: true,
-  category: { select: { name: true, slug: true } }, uploader: { select: { displayName: true } },
+  id: true, title: true, description: true, status: true, sourceName: true, updatedAt: true, publishedAt: true, clickCount: true,
+  seriesName: true, episodeNumber: true,
+  _count: { select: { likes: true } },
+  category: { select: { name: true, slug: true } }, uploader: { select: { displayName: true, uid: true } },
   tags: { orderBy: { tag: { name: 'asc' } }, select: { tag: { select: { name: true } } } },
-  files: { ...latestSource, select: { id: true } },
+  files: { where: { kind: { in: ['SOURCE', 'POSTER'] } }, select: { kind: true } },
 } as const satisfies Prisma.VideoSelect;
 
 function record(video: Prisma.VideoGetPayload<{ select: typeof listing }>, includeSourceName = true): VideoRecord {
@@ -29,9 +35,13 @@ function record(video: Prisma.VideoGetPayload<{ select: typeof listing }>, inclu
     id: video.id, title: video.title, description: video.description, status: video.status,
     category: category && Object.hasOwn(categories, category) ? category as VideoCategory : null,
     categorySlug: video.category?.slug ?? null,
-    creator: video.uploader.displayName, tags: video.tags.map(({ tag }) => tag.name), sourceName: includeSourceName ? video.sourceName : null,
+    creator: video.uploader.displayName, creatorUid: formatUid(video.uploader.uid),
+    seriesName: video.seriesName, episodeNumber: video.episodeNumber,
+    tags: video.tags.map(({ tag }) => tag.name), sourceName: includeSourceName ? video.sourceName : null,
     updatedAt: video.updatedAt.toISOString(), publishedAt: video.publishedAt?.toISOString() ?? null,
-    mediaUrl: video.files.length ? `/api/videos/${video.id}/media` : null,
+    clickCount: video.clickCount, likeCount: video._count.likes,
+    mediaUrl: video.files.some(({ kind }) => kind === 'SOURCE') ? `/api/videos/${video.id}/media` : null,
+    posterUrl: video.files.length ? `/api/videos/${video.id}/poster` : null,
   };
 }
 
@@ -60,6 +70,30 @@ function publishedWhere(query?: string, category?: string, tag?: string): Prisma
 
 const publishedOrder = [{ publishedAt: 'desc' }, { id: 'desc' }] as const;
 
+export interface VideoSearchQuery {
+  q?: string; category?: string; tag?: string; page?: string; limit?: string;
+  year?: string; sort?: string; direction?: string; offset?: string;
+}
+
+function searchOrder(sort: unknown, direction: unknown): Prisma.VideoOrderByWithRelationInput[] {
+  if (sort !== undefined && sort !== 'published' && sort !== 'likes' && sort !== 'clicks') throw new BadRequestException('排序类型无效。');
+  if (direction !== undefined && direction !== 'asc' && direction !== 'desc') throw new BadRequestException('排序方向无效。');
+  const order = direction ?? 'desc';
+  const byDate = [{ publishedAt: { sort: sort === 'likes' || sort === 'clicks' ? 'desc' : order, nulls: 'last' } }, { id: 'desc' }] as const;
+  if (sort === 'likes') return [{ likes: { _count: order } }, ...byDate];
+  if (sort === 'clicks') return [{ clickCount: order }, ...byDate];
+  return [...byDate];
+}
+
+function yearRange(year: unknown) {
+  if (year === undefined) return undefined;
+  if (typeof year !== 'string' || !/^(?!0000)\d{4}$/.test(year)) throw new BadRequestException('年份无效。');
+  const first = new Date(`${year}-01-01T00:00:00Z`);
+  const next = new Date(first);
+  next.setUTCFullYear(next.getUTCFullYear() + 1);
+  return { gte: first, lt: next };
+}
+
 function metadata(body: Record<string, unknown>) {
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   const description = typeof body.description === 'string' ? body.description.trim() : '';
@@ -77,6 +111,17 @@ function metadata(body: Record<string, unknown>) {
     tags.set(name.toLowerCase(), name);
   }
   return { title, description, category: category as VideoCategory, tags };
+}
+
+function episodeMetadata({ seriesName, episodeNumber }: Record<string, unknown>) {
+  if (seriesName === undefined && episodeNumber === undefined) return {};
+  const name = typeof seriesName === 'string' ? seriesName.trim().normalize('NFC') : seriesName;
+  if (!name && (typeof name === 'string' || name == null) && episodeNumber == null) return { seriesName: null, episodeNumber: null };
+  if (typeof name !== 'string' || !name || name.length > 120 || name.includes('\0') ||
+      typeof episodeNumber !== 'number' || !Number.isInteger(episodeNumber) || episodeNumber < 1 || episodeNumber > 9999) {
+    throw new BadRequestException('请同时填写系列名称和 1 到 9999 的集数。');
+  }
+  return { seriesName: name, episodeNumber };
 }
 
 function uploadInfo(request: IncomingMessage) {
@@ -108,6 +153,8 @@ function byteRange(header: string, size: number) {
 @Injectable()
 export class VideoService {
   private readonly originalHeights = new Map<string, Promise<number | undefined>>();
+  private readonly posterJobs = new Map<string, Promise<Buffer>>();
+  private posterQueue = Promise.resolve();
   private readonly logger = new Logger(VideoService.name);
 
   constructor(private readonly infrastructure: InfrastructureService) {}
@@ -121,15 +168,65 @@ export class VideoService {
     })).map((video) => record(video, false));
   }
 
-  async search(query: { q?: string; category?: string; tag?: string; page?: string; limit?: string }): Promise<PageResult<VideoRecord>> {
+  async watchRecommendations(id?: string, category?: string, tags?: string | string[]): Promise<VideoRecommendationCandidates> {
+    if (id !== undefined && (typeof id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))) {
+      throw new BadRequestException('无效的视频编号。');
+    }
+    const requestedTags = (Array.isArray(tags) ? tags : tags ? [tags] : []).slice(0, 8)
+      .map((tag) => keyword(tag, 80).normalize('NFC').toLowerCase()).filter(Boolean);
+    const requestedCategory = keyword(category, 80);
+    return this.db.$transaction(async (tx) => {
+      const current = id ? await tx.video.findFirst({
+        where: { id, status: 'PUBLISHED', deletedAt: null },
+        select: {
+          uploaderId: true, seriesName: true, category: { select: { slug: true } },
+          tags: { select: { tag: { select: { slug: true } } } },
+        },
+      }) : null;
+      if (id && !current) throw new NotFoundException('视频未找到。');
+
+      const categorySlug = current ? current.category?.slug : requestedCategory;
+      const tagSlugs = current ? current.tags.map(({ tag }) => tag.slug) : requestedTags;
+      const matches: Prisma.VideoWhereInput[] = [];
+      if (current) matches.push({ uploaderId: current.uploaderId });
+      if (categorySlug) matches.push({ category: { slug: categorySlug } });
+      if (tagSlugs.length) matches.push({ tags: { some: { tag: { slug: { in: tagSlugs } } } } });
+
+      const available: Prisma.VideoWhereInput = {
+        status: 'PUBLISHED', deletedAt: null, files: { some: { kind: 'SOURCE' } },
+        id: id ? { not: id } : undefined,
+        AND: current?.seriesName ? [{
+          OR: [{ seriesName: null }, { NOT: { uploaderId: current.uploaderId, seriesName: current.seriesName } }],
+        }] : undefined,
+      };
+      const relatedKeys = matches.length ? await tx.video.findMany({
+        where: { ...available, OR: matches }, select: { id: true },
+      }) : [];
+      const sampled = randomSample(relatedKeys, recommendationLimit);
+      const [related, popular] = await Promise.all([
+        tx.video.findMany({ where: { id: { in: sampled.map(({ id: videoId }) => videoId) } }, select: listing }),
+        relatedKeys.length < recommendationLimit ? tx.video.findMany({
+          where: { AND: [available, ...(matches.length ? [{ NOT: { OR: matches } }] : [])] },
+          orderBy: [{ clickCount: 'desc' }, { likes: { _count: 'desc' } }, ...publishedOrder],
+          take: recommendationLimit, select: listing,
+        }) : [],
+      ]);
+      return { related: related.map((video) => record(video, false)), relatedCount: relatedKeys.length, popular: popular.map((video) => record(video, false)) };
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  async search(query: VideoSearchQuery): Promise<PageResult<VideoRecord>> {
     const { page, pageSize, skip } = pagination(query.page, query.limit);
     const filters = [query.category, query.tag];
     if (filters.some((value) => value !== undefined && (typeof value !== 'string' || value.length > 80 || value.includes('\0')))) {
       throw new BadRequestException('分类或标签筛选条件无效。');
     }
-    const where = publishedWhere(query.q, query.category?.trim(), query.tag?.trim().normalize('NFC').toLowerCase());
+    if (query.offset !== undefined && (typeof query.offset !== 'string' || !/^\d{1,8}$/.test(query.offset))) throw new BadRequestException('分页偏移量无效。');
+    const offset = query.offset === undefined ? skip : Number(query.offset);
+    const orderBy = searchOrder(query.sort, query.direction);
+    const where = { ...publishedWhere(query.q, query.category?.trim(), query.tag?.trim().normalize('NFC').toLowerCase()), publishedAt: yearRange(query.year) };
     const [videos, total] = await this.db.$transaction([
-      this.db.video.findMany({ where, orderBy: [...publishedOrder], select: listing, skip, take: pageSize }),
+      this.db.video.findMany({ where, orderBy, select: listing, skip: offset, take: pageSize }),
       this.db.video.count({ where }),
     ], { isolationLevel: 'RepeatableRead' });
     return { items: videos.map((video) => record(video, false)), page, pageSize, total };
@@ -153,6 +250,50 @@ export class VideoService {
     return record(video, false);
   }
 
+  async episodes(id: string): Promise<VideoEpisode[]> {
+    const current = await this.db.video.findFirst({
+      where: { id, status: 'PUBLISHED', deletedAt: null },
+      select: { uploaderId: true, seriesName: true },
+    });
+    if (!current) throw new NotFoundException('视频未找到。');
+    if (!current.seriesName) return [];
+    const entries = await this.db.video.findMany({
+      where: {
+        ...current, status: 'PUBLISHED', deletedAt: null, episodeNumber: { not: null }, files: { some: { kind: 'SOURCE' } },
+      },
+      select: { id: true, title: true, episodeNumber: true }, orderBy: { episodeNumber: 'asc' },
+    });
+    return entries.flatMap((entry) => entry.episodeNumber === null ? [] : [{ ...entry, episodeNumber: entry.episodeNumber }]);
+  }
+
+  async engagement(id: string, viewerId?: string): Promise<VideoEngagement> {
+    const video = await this.db.video.findFirst({ where: { id, status: 'PUBLISHED', deletedAt: null }, select: {
+      _count: { select: { likes: true } }, likes: { where: { userId: { in: viewerId ? [viewerId] : [] } }, select: { userId: true } },
+    } });
+    if (!video) throw new NotFoundException('视频未找到。');
+    return { liked: video.likes.length > 0, likeCount: video._count.likes };
+  }
+
+  async setLike(id: string, userId: string, liked: unknown): Promise<VideoEngagement> {
+    if (typeof liked !== 'boolean') throw new BadRequestException('点赞状态无效。');
+    return this.db.$transaction(async (tx) => {
+      const video = await tx.video.findFirst({ where: { id, status: 'PUBLISHED', deletedAt: null }, select: { id: true } });
+      if (!video) throw new NotFoundException('视频未找到。');
+      const like = { userId, videoId: id };
+      if (liked) await tx.like.createMany({ data: like, skipDuplicates: true });
+      else await tx.like.deleteMany({ where: like });
+      return { liked, likeCount: await tx.like.count({ where: { videoId: id } }) };
+    });
+  }
+
+  async recordClick(id: string) {
+    const updated = await this.db.$executeRaw`
+      UPDATE "Video" SET "clickCount" = "clickCount" + 1
+      WHERE id = ${id}::uuid AND status = 'PUBLISHED' AND "deletedAt" IS NULL
+        AND EXISTS (SELECT 1 FROM "VideoFile" WHERE "videoId" = "Video".id AND kind = 'SOURCE')`;
+    if (!updated) throw new NotFoundException('视频未找到。');
+  }
+
   async mine(user: Account) {
     return (await this.db.video.findMany({ where: { uploaderId: user.id, deletedAt: null }, orderBy: { updatedAt: 'desc' }, select: listing })).map((video) => record(video));
   }
@@ -165,10 +306,11 @@ export class VideoService {
 
   async save(user: Account, body: Record<string, unknown>, id?: string) {
     const { title, description, category, tags } = metadata(body);
+    const episodes = episodeMetadata(body);
     return this.db.$transaction(async (tx) => {
       const slug = categories[category];
       const categoryRow = await tx.category.upsert({ where: { slug }, update: {}, create: { slug, name: category } });
-      const data = { title, description, categoryId: categoryRow.id };
+      const data = { title, description, categoryId: categoryRow.id, ...episodes };
       if (id) {
         const result = await tx.video.updateMany({ where: { id, uploaderId: user.id, deletedAt: null, status: { in: [...editable] } }, data });
         if (!result.count) throw new ConflictException('作品已提交或当前账户无法编辑。');
@@ -180,12 +322,21 @@ export class VideoService {
         await tx.videoTag.create({ data: { videoId, tagId: tag.id } });
       }
       return record(await tx.video.findUniqueOrThrow({ where: { id: videoId }, select: listing }));
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('该系列已有相同集数的投稿。');
+      }
+      throw error;
     });
   }
 
-  async reviewQueue() {
+  async reviewQueue(reviewer: Account) {
     return (await this.db.video.findMany({
-      where: { status: { in: ['READY', 'PUBLISHED', 'REJECTED'] }, deletedAt: null }, orderBy: { updatedAt: 'desc' }, select: listing,
+      where: {
+        status: { in: ['READY', 'PUBLISHED', 'REJECTED'] }, deletedAt: null,
+        NOT: reviewer.role === 'super_admin' ? undefined : { status: 'READY', uploaderId: reviewer.id },
+      },
+      orderBy: { updatedAt: 'desc' }, select: listing,
     })).map((video) => record(video));
   }
 
@@ -196,13 +347,27 @@ export class VideoService {
     if (!result.count) throw new NotFoundException('作品未找到。');
   }
 
-  async review(id: string, decision: unknown) {
+  async review(id: string, reviewer: Account, decision: unknown, revision: unknown) {
     if (decision !== 'publish' && decision !== 'reject') throw new BadRequestException('请选择通过或退回。');
-    const result = await this.db.video.updateMany({
-      where: { id, status: 'READY', deletedAt: null, files: { some: { kind: 'SOURCE' } } },
-      data: { status: decision === 'publish' ? 'PUBLISHED' : 'REJECTED', publishedAt: decision === 'publish' ? new Date() : null },
+    const updatedAt = typeof revision === 'string' ? new Date(revision) : undefined;
+    if (revision !== undefined && (!updatedAt || Number.isNaN(updatedAt.getTime()))) throw new BadRequestException('无效的投稿版本。');
+    const approved = decision === 'publish';
+    return this.db.$transaction(async (tx) => {
+      const [video] = await tx.video.updateManyAndReturn({
+        where: {
+          id, status: 'READY', deletedAt: null, updatedAt,
+          uploaderId: reviewer.role === 'super_admin' ? undefined : { not: reviewer.id },
+          files: { some: { kind: 'SOURCE' } },
+        },
+        data: { status: approved ? 'PUBLISHED' : 'REJECTED', publishedAt: approved ? new Date() : null },
+        select: { uploaderId: true, title: true },
+      });
+      if (!video) throw new ConflictException('该作品当前无法审核，请刷新审核列表。');
+      await tx.videoReviewNotice.create({
+        data: { userId: video.uploaderId, videoId: id, title: video.title, approved },
+      });
+      return video.uploaderId;
     });
-    if (!result.count) throw new ConflictException('该作品当前无法审核。');
   }
 
   async submit(id: string, user: Account) {
@@ -270,6 +435,58 @@ export class VideoService {
     }
   }
 
+  async poster(id: string) {
+    const video = await this.db.video.findFirst({
+      where: { id, status: 'PUBLISHED', deletedAt: null },
+      select: { files: {
+        where: { kind: { in: ['SOURCE', 'POSTER'] } }, orderBy: { createdAt: 'desc' },
+        select: { id: true, kind: true, bucket: true, objectKey: true, contentType: true },
+      } },
+    });
+    const poster = video?.files.find(({ kind }) => kind === 'POSTER');
+    if (poster) {
+      const type = ['image/jpeg', 'image/png', 'image/webp'].includes(poster.contentType) ? poster.contentType : 'image/jpeg';
+      return new StreamableFile(await this.storage.getObject(poster.bucket, poster.objectKey), { type });
+    }
+    const source = video?.files.find(({ kind }) => kind === 'SOURCE');
+    if (!source) throw new NotFoundException('视频封面未找到。');
+    const pending = this.posterJobs.get(source.id);
+    if (!pending && this.posterJobs.size >= 16) throw new ServiceUnavailableException('视频封面正在处理中。');
+    const image = await (pending ?? this.enqueuePoster(id, source));
+    if (!image.length) throw new NotFoundException('视频中没有可用的封面画面。');
+    return new StreamableFile(image, { type: 'image/jpeg' });
+  }
+
+  private enqueuePoster(videoId: string, source: { id: string; bucket: string; objectKey: string }) {
+    const job = this.posterQueue.then(async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'frame-poster-'));
+      const sourcePath = join(directory, 'video');
+      try {
+        await pipeline(await this.storage.getObject(source.bucket, source.objectKey), createWriteStream(sourcePath), {
+          signal: AbortSignal.timeout(30_000),
+        });
+        const image = await extractPoster(sourcePath);
+        if (!image.length) return image;
+        const bucket = this.infrastructure.mediaBucket;
+        const objectKey = `${videoId}/poster-${source.id}.jpg`;
+        await this.storage.putObject(bucket, objectKey, image, image.length, { 'Content-Type': 'image/jpeg' });
+        await this.db.videoFile.createMany({
+          data: { videoId, kind: 'POSTER', bucket, objectKey, contentType: 'image/jpeg', sizeBytes: BigInt(image.length) },
+          skipDuplicates: true,
+        });
+        return image;
+      } catch {
+        this.logger.warn(`Could not prepare poster for video ${videoId}`);
+        throw new ServiceUnavailableException('暂时无法生成视频封面。');
+      } finally {
+        await rm(directory, { recursive: true, force: true }).catch(() => this.logger.warn('Could not remove temporary poster files'));
+      }
+    }).finally(() => this.posterJobs.delete(source.id));
+    this.posterJobs.set(source.id, job);
+    this.posterQueue = job.then(() => undefined, () => undefined);
+    return job;
+  }
+
   async media(id: string, user: Account | null, request: IncomingMessage, response: ServerResponse) {
     const video = await this.db.video.findFirst({
       where: { id, deletedAt: null }, select: {
@@ -278,7 +495,7 @@ export class VideoService {
       },
     });
     const source = video?.files[0];
-    if (!video || !source || (video.status !== 'PUBLISHED' && user?.id !== video.uploaderId && user?.role !== 'admin')) {
+    if (!video || !source || (video.status !== 'PUBLISHED' && user?.id !== video.uploaderId && !isAdministrator(user?.role))) {
       throw new NotFoundException('视频文件未找到。');
     }
     const size = source.sizeBytes == null ? (await this.storage.statObject(source.bucket, source.objectKey)).size : Number(source.sizeBytes);

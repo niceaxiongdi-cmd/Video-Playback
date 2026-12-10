@@ -60,7 +60,8 @@ export class InfrastructureService implements OnModuleDestroy {
     } as typeof import('node:http'),
   });
   readonly sourceBucket = required('MINIO_SOURCE_BUCKET');
-  private readonly buckets = [this.sourceBucket, required('MINIO_MEDIA_BUCKET')];
+  readonly mediaBucket = required('MINIO_MEDIA_BUCKET');
+  private readonly buckets = [this.sourceBucket, this.mediaBucket];
   private reportInFlight: Promise<HealthReport> | undefined;
 
   constructor() {

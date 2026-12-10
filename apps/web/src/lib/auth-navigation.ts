@@ -1,7 +1,9 @@
+import type { AuthChannel } from '@platform/shared';
+
 export const sessionExpiredEvent = 'soraplay:session-expired';
 
 export function isAuthPage(path: string) {
-  return path === '/login' || path === '/register';
+  return path === '/login' || path === '/register' || path === '/forgot-password';
 }
 
 export function needsAccount(path: string) {
@@ -17,6 +19,9 @@ export function returnPath(value: unknown) {
   return `${destination.pathname}${destination.search}${destination.hash}`;
 }
 
-export function authPage(path: '/login' | '/register', next?: string) {
-  return next && next !== '/' ? `${path}?${new URLSearchParams({ next })}` : path;
+export function authPage(path: '/login' | '/register' | '/forgot-password', next?: string, mode?: AuthChannel) {
+  const query = new URLSearchParams();
+  if (next && next !== '/') query.set('next', next);
+  if (mode) query.set('mode', mode);
+  return query.size ? `${path}?${query}` : path;
 }

@@ -12,7 +12,7 @@ COPY . .
 
 FROM dependencies AS server
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl \
+    && apt-get install -y --no-install-recommends openssl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 RUN npm run build -w @platform/database && npm run build -w @platform/server
 ENV NODE_ENV=production

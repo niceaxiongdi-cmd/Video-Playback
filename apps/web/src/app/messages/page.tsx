@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
+import { formatUid, parseUid } from '@platform/shared/user-uid.js';
 import { Messages } from '@/components/messages';
 
 export const metadata: Metadata = { title: '消息' };
 
-export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ uid?: string }> }) {
-  const { uid } = await searchParams;
-  const selected = typeof uid === 'string' && /^[1-9]\d{0,9}$/.test(uid) && Number(uid) <= 2_147_483_647 ? Number(uid) : undefined;
-  return <Messages selected={selected} />;
+export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ uid?: string; tab?: string }> }) {
+  const { uid, tab } = await searchParams;
+  const parsed = parseUid(uid);
+  const selected = parsed === null ? undefined : formatUid(parsed);
+  return <Messages selected={selected} reviews={tab === 'reviews'} />;
 }

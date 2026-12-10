@@ -13,10 +13,12 @@ import { heroArtwork } from '@/lib/catalog';
 type AuthMode = AuthChannel | 'code';
 type CodeReceipt = { retryAfterSeconds: number; delivery: 'console' | 'provider' };
 
-export function AuthForm({ register = false, testAccount, nextPath }: { register?: boolean; testAccount?: Readonly<{ phone: string; password: string }>; nextPath?: string }) {
+export function AuthForm({ register = false, initialMode = 'phone', testAccount, nextPath }: {
+  register?: boolean; initialMode?: AuthChannel; testAccount?: Readonly<{ phone: string; password: string }>; nextPath?: string;
+}) {
   const router = useRouter();
   const { setUser } = useAccount();
-  const [mode, setMode] = useState<AuthMode>('phone');
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [identifier, setIdentifier] = useState(testAccount?.phone ?? '');
   const [password, setPassword] = useState(testAccount?.password ?? '');
   const [feedback, setFeedback] = useState('');
@@ -153,7 +155,10 @@ export function AuthForm({ register = false, testAccount, nextPath }: { register
             <span>手机号 <code>{testAccount.phone}</code></span>
             <span>密码 <code>{testAccount.password}</code></span>
           </div>}
-          <p className="auth-switch">{register ? '已有账户？' : '还没有账户？'} <Link href={authPage(register ? '/login' : '/register', nextPath)}>{register ? '去登录' : '去注册'}</Link></p>
+          <p className="auth-switch">
+            {register ? '已有账户？' : '还没有账户？'} <Link href={authPage(register ? '/login' : '/register', nextPath)}>{register ? '去登录' : '去注册'}</Link>
+            {!register && <>　<Link href={authPage('/forgot-password', nextPath, channel)}>忘记密码</Link></>}
+          </p>
         </div>
       </div>
     </section>

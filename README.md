@@ -4,26 +4,32 @@ SoraPlay 是一个 TypeScript 视频平台，支持注册、登录、上传、�
 
 ## 本地开发
 
-使用 Node.js 22.12 或以上版本，建议使用 Node.js 24。在项目根目录首次安装依赖，之后使用同一个命令启动前端和 API。
+使用 Node.js 22.12 或以上版本，建议使用 Node.js 24。在项目根目录安装依赖，按下文初始化数据库和存储，然后启动开发服务。
 
 ```powershell
 npm install
-npm run dev
 ```
 
-前后端就绪后会自动打开默认浏览器。也可以手动打开 [光帧首页](http://localhost:3000)，或使用 `npm run dev -- --no-open` 只启动服务。NestJS 默认监听 4000，Next.js 通过同源 `/api/*` 转发请求。按 Ctrl+C 同时停止两个开发进程。`npm run dev` 会读取 `.env.example` 的默认值，已有的 `.env` 或终端环境变量可覆盖默认配置。
-
-浏览页面和播放内置样片可直接使用开发服务。使用账户、上传和发布功能前，在另一个终端启动依赖并完成初始化。
+首次本地开发时，先启动依赖并完成初始化。
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose -f docker-compose.yml up --build --wait postgres redis minio
 npm run db:deploy
+npm run build -w @platform/database
 npm run build -w @platform/server
 npm run storage:init -w @platform/server
 ```
 
-API 启动时会构建数据库包与服务端代码。因此，可以先执行 `npm run dev`，再在另一个终端执行上述初始化命令。已有 `.env` 时保留原有配置，确保连接地址与服务端口一致。在 [服务状态](http://localhost:3000/admin) 可以查看三项依赖是否就绪。
+```powershell
+npm run dev
+```
+
+账户数据库、Redis 和会话签名配置通过检查后，开发脚本才会启动前端。前端就绪时会自动打开默认浏览器。也可以手动打开 [光帧首页](http://localhost:3000)，或使用 `npm run dev -- --no-open` 只启动服务。NestJS 默认监听 4000，Next.js 通过同源 `/api/*` 转发请求。按 Ctrl+C 同时停止两个开发进程。`npm run dev` 会读取 `.env.example` 的默认值，已有的 `.env` 或终端环境变量可覆盖默认配置。
+
+已有 `.env` 时保留原有配置，确保连接地址与服务端口一致。可以用 [登录就绪检查](http://localhost:4000/api/health/auth) 查看账户服务状态。仅开发页面和样片时，可以使用 `npm run dev:web` 单独启动前端。
+
+本地生成视频封面需能运行 `ffmpeg`。若可执行文件不在 PATH 中，可将 `FFMPEG_PATH` 设为它的绝对路径。Compose 的服务端镜像已内置 FFmpeg。
 
 ## Docker Compose 部署
 

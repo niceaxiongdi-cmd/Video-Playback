@@ -11,6 +11,7 @@
   background: var(--surface);
   box-shadow: 0 10px 26px #231b3b24;
 }
+.panel::before { content: ''; position: absolute; inset: -11px 0 auto; height: 11px; }
 
 .name { padding: 6px 10px 8px; font-weight: 730; overflow-wrap: anywhere; }
 .item {

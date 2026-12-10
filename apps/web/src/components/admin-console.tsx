@@ -5,15 +5,18 @@ import { useRouter } from 'next/navigation';
 import { Check, ClipboardList, Film, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { VideoRecord, VideoState } from '@platform/shared';
+import { isAdministrator } from '@platform/shared/account-role.js';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { videos, videoStateLabels } from '@/lib/catalog';
 import { AdminStatus } from './admin-status';
+import { AdminUsers } from './admin-users';
 
 const panels = [
   { id: 'overview', label: '概览' },
   { id: 'review', label: '作品审核' },
   { id: 'catalog', label: '视频清单' },
+  { id: 'users', label: '账号管理' },
 ] as const;
 
 export type AdminTab = (typeof panels)[number]['id'];
@@ -27,11 +30,11 @@ function VideoQueue({ tab, records, refresh }: { tab: AdminTab; records: VideoRe
   const pending = records.filter((record) => record.status === 'READY');
   const entries = filter === 'all' ? records : records.filter((record) => record.status === filter);
 
-  async function review(id: string, decision: 'publish' | 'reject') {
+  async function review(entry: VideoRecord, decision: 'publish' | 'reject') {
     setFeedback('');
     setBusy(true);
     try {
-      await api(`/admin/videos/${id}/review`, { method: 'POST', body: { decision } });
+      await api(`/admin/videos/${entry.id}/review`, { method: 'POST', body: { decision, updatedAt: entry.updatedAt } });
       await refresh();
       router.refresh();
       setFeedback(decision === 'publish' ? '视频已发布。' : '作品已退回，创作者可修改后重新提交。');
@@ -77,8 +80,8 @@ function VideoQueue({ tab, records, refresh }: { tab: AdminTab; records: VideoRe
           <td><div className="review-actions">
             {entry.mediaUrl && <a className="button button-subtle" href={entry.mediaUrl} target="_blank" rel="noopener">预览</a>}
             {entry.status === 'READY' && <>
-              <button type="button" className="button button-subtle" disabled={busy} onClick={() => void review(entry.id, 'publish')}><Check size={15} /> 通过并发布</button>
-              <button type="button" className="button button-subtle" disabled={busy} onClick={() => void review(entry.id, 'reject')}><X size={15} /> 退回</button>
+              <button type="button" className="button button-subtle" disabled={busy} onClick={() => void review(entry, 'publish')}><Check size={15} /> 同意上传</button>
+              <button type="button" className="button button-subtle" disabled={busy} onClick={() => void review(entry, 'reject')}><X size={15} /> 拒绝上传</button>
             </>}
           </div></td>
         </tr>)}</tbody>
@@ -108,11 +111,13 @@ function AdminVideos({ tab }: { tab: AdminTab }) {
 
 export function AdminConsole({ tab }: { tab: AdminTab }) {
   const { user, loading, error } = useAccount();
+  const administrator = user && isAdministrator(user.role);
+  const visiblePanels = administrator ? panels : panels.filter(({ id }) => id === 'overview');
   return <>
     <nav className="tab-row" aria-label="管理后台">
-      {panels.map(({ id, label }) => <Link key={id} href={id === 'overview' ? '/admin' : `/admin?tab=${id}`} aria-current={tab === id ? 'page' : undefined}>{label}</Link>)}
+      {visiblePanels.map(({ id, label }) => <Link key={id} href={id === 'overview' ? '/admin' : `/admin?tab=${id}`} aria-current={tab === id ? 'page' : undefined}>{label}</Link>)}
     </nav>
-    {user?.role === 'admin' ? <AdminVideos key={user.id} tab={tab} /> : tab !== 'overview' && (
+    {administrator ? (tab === 'users' ? <AdminUsers key={user.id} viewerUid={user.uid} /> : <AdminVideos key={user.id} tab={tab} />) : tab !== 'overview' && (
       <p className="empty-state">{loading ? '正在检查管理权限…' : error || '请使用管理员账户登录。'} {!loading && !user && <Link href="/login" className="text-link">去登录</Link>}</p>
     )}
     {tab === 'overview' && <AdminStatus />}

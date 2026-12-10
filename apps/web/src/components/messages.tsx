@@ -1,12 +1,13 @@
 'use client';
 
-import type { ChatUser, Conversation, DirectMessage } from '@platform/shared';
-import { Mail, MessageCircle, Send } from 'lucide-react';
+import type { ChatUser, Conversation, DirectMessage, VideoReviewNotice } from '@platform/shared';
+import { rejectedVideoMessage } from '@platform/shared/video-review.js';
+import { ClipboardCheck, Mail, MessageCircle, Send } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
-import { useMessageConnection } from '@/lib/message-connection';
+import { useMessageConnection, useReviewUpdates } from '@/lib/message-connection';
 import { AccountAvatar } from './account-avatar';
 import styles from './messages.module.css';
 
@@ -24,12 +25,25 @@ export function MessageMenu() {
   const { user } = useAccount();
   const { connected, subscribe } = useMessageConnection();
   const [open, setOpen] = useState(false);
-  const [recent, setRecent] = useState<{ viewer: number; items: DirectMessage[] }>();
+  const [recent, setRecent] = useState<{ viewer: string; items: DirectMessage[] }>();
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const viewer = user?.uid;
+  const [unread, setUnread] = useState<{ viewer: string; direct: number; reviews: number }>();
+  const reviewUpdates = useReviewUpdates(viewer);
+  useEffect(() => {
+    if (!viewer) return;
+    const controller = new AbortController();
+    api<{ direct: number; reviews: number }>('/messages/unread', { signal: controller.signal }).then((counts) => {
+      if (!controller.signal.aborted) setUnread({ viewer, ...counts });
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [viewer, revision, reviewUpdates.revision, reviewUpdates.connected]);
+
   useEffect(() => subscribe((event) => {
-    if (event.type === 'message') setRevision((value) => value + 1);
+    if (event.type === 'direct-messages-read' || (event.type === 'message' && event.message.recipient.uid === viewer)) {
+      setRevision((value) => value + 1);
+    }
   }), [subscribe, viewer]);
   useEffect(() => {
     if (!viewer || !open) return;
@@ -42,31 +56,40 @@ export function MessageMenu() {
   }, [open, viewer, revision, connected]);
 
   const items = recent?.viewer === viewer ? recent?.items : undefined;
+  const directUnread = unread?.viewer === viewer ? unread?.direct ?? 0 : 0;
+  const reviewUnread = unread?.viewer === viewer ? unread?.reviews ?? 0 : 0;
+  const unreadCount = directUnread + reviewUnread;
   return <div className={styles.menu} onPointerEnter={(event) => { if (event.pointerType !== 'touch') setOpen(true); }} onPointerLeave={() => setOpen(false)}
     onFocus={() => setOpen(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}>
-    <Link className="icon-button" href="/messages" aria-label="消息" onClick={() => setOpen(false)}><Mail size={20} aria-hidden="true" /></Link>
+    <Link className={`icon-button ${styles.messageLink}`} href={reviewUnread && !directUnread ? '/messages?tab=reviews' : '/messages'}
+      aria-label={unreadCount ? `消息，${unreadCount} 条未读` : '消息'} onClick={() => setOpen(false)}>
+      <Mail size={20} aria-hidden="true" />
+      {unreadCount > 0 && <span className={styles.unreadCount} aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+    </Link>
     {open && <div className={styles.preview} aria-label="最近一周消息">
       <div className={styles.previewHeading}><strong>最近一周消息</strong><Link className="text-link" href="/messages" onClick={() => setOpen(false)}>查看全部</Link></div>
+      {viewer && <Link className={styles.row} href="/messages?tab=reviews" onClick={() => setOpen(false)}>
+        <ClipboardCheck size={17} aria-hidden="true" />审核通知{reviewUnread > 0 && <small>{reviewUnread} 条未读</small>}
+      </Link>}
       {!viewer ? <p>登录后查看私信。</p> : error ? <p role="alert">{error}</p> : !items ? <p role="status">正在加载…</p> : items.length ?
-        <ul>{items.map((item) => {
-          const own = item.sender.uid === viewer;
-          const peer = own ? item.recipient : item.sender;
-          return <li key={item.id}><Link className={styles.row} href={`/messages?uid=${peer.uid}`} onClick={() => setOpen(false)}>
-            <Person person={peer} summary={own ? `我：${item.body}` : item.body} date={item.createdAt} />
-          </Link></li>;
-        })}</ul> : <p>最近一周没有消息。</p>}
+        <ul>{items.map((item) => <li key={item.sender.uid}>
+          <Link className={styles.row} href={`/messages?uid=${item.sender.uid}`} onClick={() => setOpen(false)}>
+            <Person person={item.sender} summary={item.body} date={item.createdAt} />
+          </Link>
+        </li>)}</ul> : <p>最近一周没有收到私信。</p>}
     </div>}
   </div>;
 }
 
-export function Messages({ selected }: { selected?: number }) {
+export function Messages({ selected, reviews = false }: { selected?: string; reviews?: boolean }) {
   const { user } = useAccount();
   const { connected, subscribe } = useMessageConnection();
   const [conversations, setConversations] = useState<{ items: Conversation[]; hasMore: boolean }>();
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
+  const [reviewVisits, setReviewVisits] = useState(0);
   useEffect(() => subscribe((event) => {
     if (event.type === 'message') { setPage(1); setRevision((value) => value + 1); }
   }), [subscribe]);
@@ -84,10 +107,14 @@ export function Messages({ selected }: { selected?: number }) {
     <div className={`panel ${styles.layout}`}>
       <aside className={styles.sidebar} aria-label="会话列表">
         <h1>消息</h1>
+        <Link className={styles.row} href="/messages?tab=reviews" aria-current={reviews ? 'page' : undefined}
+          onNavigate={() => { if (reviews) setReviewVisits((visits) => visits + 1); }}>
+          <ClipboardCheck size={18} aria-hidden="true" />审核通知
+        </Link>
         {error && <p className="form-status" role="alert">{error}</p>}
         {!conversations && !error ? <p className="muted" role="status">正在加载会话…</p> : conversations?.items.length ?
           <ul>{conversations.items.map(({ peer, latest }) => <li key={peer.uid}>
-            <Link className={styles.row} href={`/messages?uid=${peer.uid}`} aria-current={selected === peer.uid ? 'page' : undefined} scroll={false}>
+            <Link className={styles.row} href={`/messages?uid=${peer.uid}`} aria-current={!reviews && selected === peer.uid ? 'page' : undefined} scroll={false}>
               <Person person={peer} summary={latest.body} date={latest.createdAt} />
             </Link>
           </li>)}</ul> : !error && <p className="muted">暂无会话。</p>}
@@ -96,9 +123,56 @@ export function Messages({ selected }: { selected?: number }) {
           <button className="button button-subtle" type="button" disabled={!conversations?.hasMore} onClick={() => setPage(page + 1)}>下一页</button>
         </div>}
       </aside>
-      {user && selected && user.uid !== selected ? <ChatThread key={`${user.uid}:${selected}`} uid={selected} self={user.uid} /> :
+      {reviews && user ? <ReviewNotices key={user.id} viewer={user.id} visits={reviewVisits} /> :
+        user && selected && user.uid !== selected ? <ChatThread key={`${user.uid}:${selected}`} uid={selected} self={user.uid} /> :
         <div className={styles.empty}><MessageCircle size={36} aria-hidden="true" /><h2>选择一个会话</h2><p>搜索昵称或 UID，在用户主页发起私信。</p><Link className="button button-subtle" href="/search">搜索用户</Link></div>}
     </div>
+  </section>;
+}
+
+function ReviewNotices({ viewer, visits }: { viewer: string; visits: number }) {
+  const { connected, revision } = useReviewUpdates(viewer);
+  const { refreshReviewNotices } = useMessageConnection();
+  const [data, setData] = useState<{ items: VideoReviewNotice[]; hasMore: boolean }>();
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setReadError('');
+    api('/messages/reviews/read', { method: 'POST', signal: controller.signal }).then(() => {
+      if (!controller.signal.aborted) refreshReviewNotices();
+    }).catch((cause: Error) => { if (!controller.signal.aborted) setReadError(cause.message); });
+    return () => controller.abort();
+  }, [viewer, visits, refreshReviewNotices]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<{ items: VideoReviewNotice[]; hasMore: boolean }>(`/messages/reviews?page=${page}`, { signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted) setData(result);
+    }).catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message); });
+    return () => controller.abort();
+  }, [page, connected, revision]);
+
+  return <section className={styles.reviewNotices} aria-labelledby="review-notices-title">
+    <h2 id="review-notices-title">审核通知</h2>
+    {readError && <p className="form-status" role="alert">{readError}</p>}
+    {error && <p className="form-status" role="alert">{error}</p>}
+    {!data && !error && <p className="muted" role="status">正在加载审核通知…</p>}
+    {data && !data.items.length && <p className="muted">暂无审核通知。</p>}
+    {data && <ul>{data.items.map((notice) => <li key={notice.id} className={styles.reviewNotice}>
+      <div>
+        <strong>{notice.approved ? '视频已发布' : '视频上传失败'}</strong>
+        <p>《{notice.title}》{notice.approved ? '已通过审核。' : ` · ${rejectedVideoMessage}`}</p>
+        <time dateTime={notice.createdAt}>{formatter.format(new Date(notice.createdAt))}</time>
+      </div>
+      <Link className="text-link" href={notice.approved ? `/watch/${notice.videoId}` : '/profile?tab=drafts'}>{notice.approved ? '观看视频' : '查看投稿'}</Link>
+    </li>)}</ul>}
+    {(page > 1 || data?.hasMore) && <div className="form-actions">
+      <button type="button" className="button button-subtle" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</button>
+      <button type="button" className="button button-subtle" disabled={!data?.hasMore} onClick={() => setPage(page + 1)}>下一页</button>
+    </div>}
   </section>;
 }
 
@@ -107,8 +181,8 @@ function merge(before: DirectMessage[], after: DirectMessage[]) {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-function ChatThread({ uid, self }: { uid: number; self: number }) {
-  const { connected, subscribe, send } = useMessageConnection();
+function ChatThread({ uid, self }: { uid: string; self: string }) {
+  const { connected, subscribe, send, refreshDirectMessages } = useMessageConnection();
   const [peer, setPeer] = useState<ChatUser>();
   const [thread, setThread] = useState<DirectMessage[]>([]);
   const [page, setPage] = useState(1);
@@ -119,9 +193,13 @@ function ChatThread({ uid, self }: { uid: number; self: number }) {
   const [error, setError] = useState('');
   const log = useRef<HTMLDivElement>(null);
   const scrollBottom = useRef(true);
+  const markedThrough = useRef<string>(undefined);
+  const lastIncoming = thread.findLast((item) => item.sender.uid === uid && item.recipient.uid === self)?.id;
+  const canSend = connected && Boolean(peer) && Boolean(draft.trim()) && !pending;
 
   useEffect(() => { if (scrollBottom.current && log.current) log.current.scrollTop = log.current.scrollHeight; }, [thread]);
   useEffect(() => subscribe((event) => {
+    if (event.type === 'review-notices' || event.type === 'direct-messages-read') return;
     if (event.requestId && event.requestId === pending) {
       setPending(undefined);
       if (event.type === 'error') setError(event.message);
@@ -134,6 +212,28 @@ function ChatThread({ uid, self }: { uid: number; self: number }) {
       setThread((items) => merge(items, [received]));
     }
   }), [self, uid, subscribe, pending]);
+
+  useEffect(() => {
+    if (!lastIncoming) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    function markRead() {
+      if (inFlight || document.visibilityState !== 'visible' || markedThrough.current === lastIncoming) return;
+      inFlight = true;
+      api(`/messages/conversations/${uid}/read/${lastIncoming}`, { method: 'POST', signal: controller.signal })
+        .then(() => {
+          if (controller.signal.aborted) return;
+          markedThrough.current = lastIncoming;
+          refreshDirectMessages();
+        }).catch(() => {}).finally(() => { inFlight = false; });
+    }
+    markRead();
+    document.addEventListener('visibilitychange', markRead);
+    return () => {
+      controller.abort();
+      document.removeEventListener('visibilitychange', markRead);
+    };
+  }, [uid, lastIncoming, connected, refreshDirectMessages]);
 
   useEffect(() => {
     if (!pending) return;
@@ -158,7 +258,7 @@ function ChatThread({ uid, self }: { uid: number; self: number }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !draft.trim()) return;
+    if (!canSend) return;
     const requestId = `${Date.now().toString(36)}-${Array.from(crypto.getRandomValues(new Uint32Array(2))).map((value) => value.toString(36)).join('-')}`;
     setError('');
     if (send(uid, draft, requestId)) setPending(requestId);
@@ -179,8 +279,14 @@ function ChatThread({ uid, self }: { uid: number; self: number }) {
     </div>
     <form className={styles.composer} method="post" onSubmit={submit}>
       <label className="sr-only" htmlFor="message-draft">消息内容</label>
-      <textarea id="message-draft" rows={2} maxLength={2000} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={Boolean(pending)} placeholder="输入消息" />
-      <button className="button button-primary" type="submit" disabled={!connected || !peer || !draft.trim() || Boolean(pending)}><Send size={16} aria-hidden="true" />{pending ? '发送中…' : '发送'}</button>
+      <textarea id="message-draft" rows={2} maxLength={2000} value={draft} onChange={(event) => setDraft(event.target.value)} readOnly={Boolean(pending)} placeholder="输入消息"
+        onKeyDown={(event) => {
+          // Some browsers report keyCode 229 when Enter confirms an IME candidate.
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          event.preventDefault();
+          if (canSend && !event.repeat) event.currentTarget.form?.requestSubmit();
+        }} />
+      <button className="button button-primary" type="submit" disabled={!canSend}><Send size={16} aria-hidden="true" />{pending ? '发送中…' : '发送'}</button>
       {error && <p role="alert" className="form-status">{error}</p>}
     </form>
   </div>;

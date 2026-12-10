@@ -100,7 +100,7 @@ services:
     ports:
       - "127.0.0.1:${API_PORT:-4000}:4000"
     healthcheck:
-      test: [ "CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
+      test: [ "CMD", "node", "-e", "Promise.all(['/api/health','/api/health/auth'].map(path=>fetch('http://127.0.0.1:4000'+path))).then(results=>process.exit(results.every(r=>r.ok)?0:1)).catch(()=>process.exit(1))" ]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -126,7 +126,7 @@ services:
       web:
         condition: service_healthy
       server:
-        condition: service_started
+        condition: service_healthy
 
   worker:
     profiles: [ "media-tools" ]

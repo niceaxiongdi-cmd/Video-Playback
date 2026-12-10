@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@platform/database';
-import type { Conversation, DirectMessage } from '@platform/shared';
+import type { Conversation, DirectMessage, VideoReviewNotice } from '@platform/shared';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
 import { chatUser, chatUserSelection, validUid } from './users.service.js';
@@ -17,15 +17,72 @@ export class MessagesService {
   constructor(private readonly infrastructure: InfrastructureService) {}
   private get db() { return this.infrastructure.database; }
 
+  async reviewNotices(userId: string, requestedPage?: string) {
+    const { page, pageSize, skip } = pagination(requestedPage, undefined, 20);
+    const rows = await this.db.videoReviewNotice.findMany({
+      where: { userId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: pageSize + 1,
+      select: { id: true, videoId: true, title: true, approved: true, createdAt: true, readAt: true },
+    });
+    const items: VideoReviewNotice[] = rows.slice(0, pageSize).map(({ createdAt, readAt, ...notice }) => ({
+      ...notice, createdAt: createdAt.toISOString(), readAt: readAt?.toISOString() ?? null,
+    }));
+    return { items, page, hasMore: rows.length > pageSize };
+  }
+
+  async unreadReviewNotices(userId: string) {
+    return { count: await this.db.videoReviewNotice.count({ where: { userId, readAt: null } }) };
+  }
+
+  async unread(userId: string) {
+    const [direct, reviews] = await this.db.$transaction([
+      this.db.directMessage.count({ where: { recipientId: userId, readAt: null } }),
+      this.db.videoReviewNotice.count({ where: { userId, readAt: null } }),
+    ], { isolationLevel: 'RepeatableRead' });
+    return { direct, reviews };
+  }
+
+  async readReviewNotices(userId: string, id?: string) {
+    const { count } = await this.db.videoReviewNotice.updateMany({
+      where: { id, userId, readAt: null }, data: { readAt: new Date() },
+    });
+    return count > 0;
+  }
+
   async recent(userId: string) {
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const rows = await this.db.directMessage.findMany({ where: {
-      OR: [{ recipientId: userId }, { senderId: userId }], createdAt: { gte: since },
-    }, select, orderBy: newest, take: 30 });
+    const keys = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM (
+        SELECT DISTINCT ON ("senderId") id, "createdAt"
+        FROM "DirectMessage" WHERE "recipientId" = ${userId}::uuid AND "createdAt" >= ${since}
+        ORDER BY "senderId", "createdAt" DESC, id DESC
+      ) AS latest ORDER BY "createdAt" DESC, id DESC LIMIT 30
+    `;
+    const rows = await this.db.directMessage.findMany({
+      where: { id: { in: keys.map(({ id }) => id) } }, select, orderBy: newest,
+    });
     return rows.map(message);
   }
 
-  async conversations(userId: string, viewerUid: number, requestedPage?: string) {
+  async readConversation(userId: string, peerUid: bigint, lastMessageId: string) {
+    const latest = await this.db.directMessage.findFirst({
+      where: { id: lastMessageId, recipientId: userId, sender: { uid: peerUid } },
+      select: { senderId: true, createdAt: true },
+    });
+    if (!latest) return false;
+    const { count } = await this.db.directMessage.updateMany({
+      where: {
+        recipientId: userId, senderId: latest.senderId, readAt: null,
+        OR: [
+          { createdAt: { lt: latest.createdAt } },
+          { createdAt: latest.createdAt, id: { lte: lastMessageId } },
+        ],
+      },
+      data: { readAt: new Date() },
+    });
+    return count > 0;
+  }
+
+  async conversations(userId: string, viewerUid: string, requestedPage?: string) {
     const { page, pageSize, skip } = pagination(requestedPage, undefined, 24);
     const keys = await this.db.$queryRaw<{ id: string }[]>`
       SELECT latest.id FROM (
@@ -44,7 +101,7 @@ export class MessagesService {
     return { items, page, hasMore: keys.length > pageSize };
   }
 
-  async history(userId: string, uid: number, requestedPage?: string) {
+  async history(userId: string, uid: bigint, requestedPage?: string) {
     const { page, pageSize, skip } = pagination(requestedPage, undefined, 40);
     const peer = await this.db.user.findUnique({ where: { uid }, select: { id: true, ...chatUserSelection } });
     if (!peer) throw new NotFoundException('用户不存在。');
@@ -58,8 +115,8 @@ export class MessagesService {
     const uid = validUid(target);
     const body = typeof content === 'string' ? content.trim() : '';
     if (!body || body.length > 2000 || body.includes('\0')) throw new BadRequestException('消息须为 1 到 2000 个字符。');
-    const recipient = await this.db.user.findUnique({ where: { uid }, select: { id: true } });
-    if (!recipient) throw new NotFoundException('收件人不存在。');
+    const recipient = await this.db.user.findUnique({ where: { uid }, select: { id: true, status: true } });
+    if (!recipient || recipient.status !== 'ACTIVE') throw new NotFoundException('该用户当前无法接收私信。');
     if (recipient.id === senderId) throw new BadRequestException('无法给自己发送消息。');
     const result = await this.db.directMessage.create({ data: { senderId, recipientId: recipient.id, body }, select });
     return { message: message(result), recipientId: recipient.id };

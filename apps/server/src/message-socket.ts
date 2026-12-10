@@ -95,6 +95,23 @@ export class MessageSocket implements OnModuleDestroy {
     connection.send(JSON.stringify(event));
   }
 
+  notifyReviewNotices(userId: string, videoChanged: boolean) {
+    this.notifyUser(userId, { type: 'review-notices', videoChanged });
+  }
+
+  notifyDirectMessagesRead(userId: string) {
+    this.notifyUser(userId, { type: 'direct-messages-read' });
+  }
+
+  private notifyUser(userId: string, event: MessageEvent) {
+    for (const [connection, client] of this.clients) {
+      if (client.userId !== userId) continue;
+      void this.authorized(connection).then((account) => {
+        if (account) this.reply(connection, event);
+      });
+    }
+  }
+
   private async receive(connection: Socket, data: Buffer) {
     let requestId: string | undefined;
     try {

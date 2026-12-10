@@ -1,6 +1,7 @@
 import type { createDatabaseClient } from '@platform/database';
 import { developmentAccount } from '@platform/shared/development-account.js';
-import { randomBytes, scrypt } from 'node:crypto';
+import { isAdministrator } from '@platform/shared/account-role.js';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { authContact } from './auth-contact.js';
 
@@ -12,8 +13,19 @@ export function developmentAccountEnabled() {
   return process.env.NODE_ENV !== 'production' && process.env.FRAME_DEV === '1';
 }
 
-export function developmentAccountBlocked(id: string) {
-  return id === developmentAccountId && !developmentAccountEnabled();
+function adminPassword() {
+  const password = process.env.FRAME_DEVELOPMENT_ADMIN_PASSWORD;
+  return password && password.length >= 16 && password.length <= 128 ? password : undefined;
+}
+
+export function developmentAccountBlocked(id: string, role?: string) {
+  return id === developmentAccountId && (!developmentAccountEnabled() || (isAdministrator(role) && !adminPassword()));
+}
+
+export function matchesDevelopmentAdminPassword(password: string) {
+  const configured = adminPassword();
+  if (!configured) return false;
+  return timingSafeEqual(createHash('sha256').update(password).digest(), createHash('sha256').update(configured).digest());
 }
 
 export function isDevelopmentCredentials(phone: string, password: string) {

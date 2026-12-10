@@ -3,9 +3,10 @@
 import type { Account, ConnectionPage, PageResult, PublicUser } from '@platform/shared';
 import { ArrowLeft, Check, MessageCircle, UserPlus } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAccount } from '@/lib/account';
+import { accountStatusText } from '@/lib/account-status';
 import { api } from '@/lib/api';
 import { authPage } from '@/lib/auth-navigation';
 import { AccountAvatar } from './account-avatar';
@@ -15,12 +16,13 @@ import styles from './social.module.css';
 function FollowButton({ profile, changed }: { profile: PublicUser; changed?: (profile: PublicUser) => void }) {
   const { user, setUser } = useAccount();
   const pathname = usePathname();
+  const searchParams = useSearchParams().toString();
   const [followed, setFollowed] = useState(profile.followed);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (user?.uid === profile.uid) return null;
+  if (user?.uid === profile.uid || profile.status !== 'ACTIVE') return null;
   const content = followed ? <><Check size={16} aria-hidden="true" />已关注</> : <><UserPlus size={16} aria-hidden="true" />关注</>;
-  if (!user) return <Link className="button button-subtle" href={authPage('/login', pathname)}>{content}</Link>;
+  if (!user) return <Link className="button button-subtle" href={authPage('/login', searchParams ? `${pathname}?${searchParams}` : pathname)}>{content}</Link>;
 
   async function toggle() {
     if (busy) return;
@@ -46,7 +48,7 @@ function UserRows({ items, showCounts = false }: { items: PublicUser[]; showCoun
   return <ul className={styles.personList}>{items.map((profile) => <li key={profile.uid}>
     <Link className={styles.person} href={`/users/${profile.uid}`}>
       <AccountAvatar className={styles.smallAvatar} name={profile.displayName} src={profile.avatarUrl} />
-      <span><strong>{profile.displayName}</strong>{showCounts && <small>UID {profile.uid} · {profile.followerCount} 粉丝</small>}</span>
+      <span><strong>{profile.displayName}</strong>{showCounts && <small>UID {profile.uid} · {accountStatusText[profile.status] || `${profile.followerCount} 粉丝`}</small>}</span>
     </Link>
     <FollowButton key={String(profile.followed)} profile={profile} />
   </li>)}</ul>;
@@ -81,9 +83,11 @@ function ResultPages({ page, more, navigate }: { page: number; more: boolean; na
   </div>;
 }
 
-export function UserSearchResults({ query }: { query: string }) {
+export function UserSearchResults({ query, match }: { query: string; match?: 'name' | 'uid' }) {
   const [page, setPage] = useState(1);
-  const result = useUserResource<PageResult<PublicUser>>(`/users/search?${new URLSearchParams({ q: query, page: String(page), limit: '6' })}`);
+  const params = new URLSearchParams({ q: query, page: String(page), limit: '6' });
+  if (match) params.set('match', match);
+  const result = useUserResource<PageResult<PublicUser>>(`/users/search?${params}`);
   return <section className={`panel ${styles.people}`} aria-label="用户搜索结果">
     <h2>用户{result?.value ? `（${result.value.total}）` : ''}</h2>
     {result?.error ? <p role="alert">{result.error}</p> : !result?.value ? <p role="status">正在搜索用户…</p> : <>
@@ -93,7 +97,7 @@ export function UserSearchResults({ query }: { query: string }) {
   </section>;
 }
 
-export function PublicProfile({ uid }: { uid: number }) {
+export function PublicProfile({ uid }: { uid: string }) {
   const { user } = useAccount();
   const result = useUserResource<PublicUser>(`/users/${uid}`);
   const [updated, setUpdated] = useState<PublicUser>();
@@ -104,10 +108,10 @@ export function PublicProfile({ uid }: { uid: number }) {
         <div className="profile-sky" aria-hidden="true" />
         <div className="profile-banner">
           <AccountAvatar className={`profile-avatar ${avatarStyles.profile}`} name={profile.displayName} src={profile.avatarUrl} />
-          <div className="profile-identity"><h1>{profile.displayName} <small className={styles.uid}>UID {profile.uid}</small></h1><p>{profile.bio || '个人主页'}</p></div>
-          <dl className="profile-statistics"><ConnectionStatistics profile={profile} /></dl>
+          <div className="profile-identity"><h1>{profile.displayName} <small className={styles.uid}>UID {profile.uid}</small></h1><p>{accountStatusText[profile.status] || profile.bio || '个人主页'}</p></div>
+          {profile.status === 'ACTIVE' && <dl className="profile-statistics"><ConnectionStatistics profile={profile} /></dl>}
         </div>
-        <div className={`profile-body ${styles.people}`}>
+        {profile.status === 'ACTIVE' && <div className={`profile-body ${styles.people}`}>
           <div className="form-actions">
             {user?.uid === uid ? <Link className="button button-subtle" href="/profile">我的主页</Link> : <>
               <FollowButton key={String(profile.followed)} profile={profile} changed={setUpdated} />
@@ -115,12 +119,12 @@ export function PublicProfile({ uid }: { uid: number }) {
             </>}
           </div>
           <h2>个人资料</h2><p>UID {profile.uid}</p><p>{profile.bio || '暂无个性签名。'}</p>
-        </div>
+        </div>}
       </div>}
   </section>;
 }
 
-export function UserConnections({ uid, kind }: { uid: number; kind: 'following' | 'followers' }) {
+export function UserConnections({ uid, kind }: { uid: string; kind: 'following' | 'followers' }) {
   const { user } = useAccount();
   const [page, setPage] = useState(1);
   const result = useUserResource<ConnectionPage>(`/users/${uid}/connections?kind=${kind}&page=${page}`);

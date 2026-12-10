@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Bookmark, FileVideo, History, House, Pencil, Plus, Settings, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { VideoRecord } from '@platform/shared';
+import { rejectedVideoMessage } from '@platform/shared/video-review.js';
 import { AccountAvatar } from '@/components/account-avatar';
 import { AccountSecurity } from '@/components/profile-settings';
 import { VideoCard, VideoGrid } from '@/components/video-card';
@@ -11,6 +12,7 @@ import { animeVideos, catalogVideo, type Video, videoStateLabels, videos } from 
 import { draftLabels, removeHistory, useLibrary } from '@/lib/local-library';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
+import { useReviewUpdates } from '@/lib/message-connection';
 import avatarStyles from './account-avatar.module.css';
 import { ConnectionStatistics } from './social';
 import styles from './social.module.css';
@@ -31,17 +33,21 @@ function Works({ userId, overview }: { userId?: string; overview: boolean }) {
   const [works, setWorks] = useState<VideoRecord[]>();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState<string>();
+  const { connected, revision } = useReviewUpdates(userId, true);
 
   useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
     api<VideoRecord[]>('/videos/mine', { signal: controller.signal }).then((result) => {
-      if (!controller.signal.aborted) setWorks(result);
+      if (!controller.signal.aborted) {
+        setWorks(result);
+        setError('');
+      }
     }).catch((cause: Error) => {
       if (!controller.signal.aborted) setError(cause.message);
     });
     return () => controller.abort();
-  }, [userId]);
+  }, [userId, connected, revision]);
 
   async function remove(work: VideoRecord) {
     if (deleting || !window.confirm(`删除「${work.title}」？删除后该作品将从站内下架。`)) return;
@@ -74,8 +80,12 @@ function Works({ userId, overview }: { userId?: string; overview: boolean }) {
     {works && (works.length ? <ul className="draft-list">
       {works.map((work) => <li className="panel" key={work.id}>
         <FileVideo size={22} />
-        <div className="draft-summary"><strong>{work.title}</strong><p>{[work.category, work.sourceName, ...work.tags].filter(Boolean).join(' · ')}</p></div>
-        <span className="service-badge" data-state={work.status === 'PUBLISHED' ? 'up' : undefined}>{videoStateLabels[work.status]}</span>
+        <div className="draft-summary">
+          <strong>{work.title}</strong>
+          <p>{[work.category, work.sourceName, ...work.tags].filter(Boolean).join(' · ')}</p>
+          {work.status === 'REJECTED' && <p className="form-status" data-error="true">{rejectedVideoMessage}</p>}
+        </div>
+        <span className="service-badge" data-state={work.status === 'PUBLISHED' ? 'up' : work.status === 'REJECTED' ? 'down' : undefined}>{work.status === 'REJECTED' ? '视频上传失败' : videoStateLabels[work.status]}</span>
         {(work.status === 'DRAFT' || work.status === 'REJECTED') && <Link className="button button-subtle" href={`/upload?draft=${work.id}`}><Pencil size={14} /> 编辑</Link>}
         {work.status === 'PUBLISHED' && <Link className="button button-subtle" href={`/watch/${work.id}`}>播放</Link>}
         <button className="button button-subtle" type="button" disabled={Boolean(deleting)} onClick={() => void remove(work)}>{deleting === work.id ? '删除中…' : '删除'}</button>
@@ -135,7 +145,7 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
             const seconds = Math.floor(progress.position);
             return (
               <div key={video.id} className="history-entry">
-                <VideoCard video={video} play />
+                <VideoCard video={video} />
                 <div className="history-actions">
                   <span>{progress.completed ? '已看完' : `观看至 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</span>
                   <button type="button" className="icon-button" aria-label={`移除 ${video.title} 的观看记录`} onClick={() => setFeedback(removeHistory(video.id) ? '已移除观看记录。' : '浏览器无法更新观看记录。')}><X size={15} /></button>

@@ -10,7 +10,7 @@ const resendAfter = 60;
 const expiresAfter = 300;
 const maxAttempts = 5;
 const redisUnavailable = '账户服务暂时无法使用 Redis，请检查 Redis 服务后重试。';
-type VerificationPurpose = CodePurpose | `${AuthChannel}-${'old' | 'new'}` | 'bind-contact';
+type VerificationPurpose = CodePurpose | `${AuthChannel}-${'old' | 'new'}` | 'bind-contact' | 'close-account' | 'password-reset';
 
 const consumeCode = `
 local digest = redis.call('HGET', KEYS[1], 'digest')
@@ -62,6 +62,10 @@ export class AuthCodeService {
 
   async send(contact: AuthContact, purpose: VerificationPurpose, remoteAddress: string, deliver: boolean, scope?: string) {
     const consoleDelivery = this.usesConsole(contact.channel);
+    if (purpose === 'password-reset' && consoleDelivery) {
+      const delivery = contact.channel === 'phone' ? '短信' : '邮件';
+      throw new ServiceUnavailableException(`找回密码需要启用${delivery}发送服务。`);
+    }
     if (!consoleDelivery && contact.channel === 'phone' && process.env.AUTH_SMS_PROVIDER === 'aliyun' && !/^\+861[3-9]\d{9}$/.test(contact.value)) {
       throw new BadRequestException('当前短信服务仅支持中国大陆手机号。');
     }
@@ -72,14 +76,21 @@ export class AuthCodeService {
     if (reserved !== 'OK') throw new HttpException('请等待 60 秒后重新获取验证码。', 429);
     await this.limit('code-contact', identity, 6, 3600);
     if (deliver) {
-      const code = String(randomInt(1_000_000)).padStart(6, '0');
-      const key = this.codeKey(purpose, identity, contact.channel, scope);
-      const digest = this.codeDigest(purpose, identity, code, contact.channel, scope);
-      await this.deliver(contact, purpose, code, consoleDelivery);
-      const result = await this.redis.multi().hset(key, { digest, attempts: 0 }).expire(key, expiresAfter).exec().catch(() => null);
-      if (!result || result.some(([error]) => error)) throw new ServiceUnavailableException(redisUnavailable);
+      const delivery = this.issueCode(contact, purpose, identity, consoleDelivery, scope);
+      // Delivery timing and errors must not distinguish existing recovery contacts.
+      if (purpose === 'password-reset') void delivery.catch(() => this.logger.warn('Password reset code could not be issued'));
+      else await delivery;
     }
     return { retryAfterSeconds: resendAfter, delivery: consoleDelivery ? 'console' : 'provider' } as const;
+  }
+
+  private async issueCode(contact: AuthContact, purpose: VerificationPurpose, identity: string, consoleDelivery: boolean, scope?: string) {
+    const code = String(randomInt(1_000_000)).padStart(6, '0');
+    const key = this.codeKey(purpose, identity, contact.channel, scope);
+    const digest = this.codeDigest(purpose, identity, code, contact.channel, scope);
+    await this.deliver(contact, purpose, code, consoleDelivery);
+    const result = await this.redis.multi().hset(key, { digest, attempts: 0 }).expire(key, expiresAfter).exec().catch(() => null);
+    if (!result || result.some(([error]) => error)) throw new ServiceUnavailableException(redisUnavailable);
   }
 
   private codeKey(purpose: VerificationPurpose, identity: string, channel: AuthChannel, scope?: string) {
@@ -100,7 +111,8 @@ export class AuthCodeService {
       .catch(() => { throw new ServiceUnavailableException(redisUnavailable); });
     if (result !== 1) {
       const message = '验证码错误或已失效，请检查或重新获取。';
-      throw scope ? new BadRequestException(message) : new UnauthorizedException(message);
+      throw purpose === 'password-reset' || (scope && purpose !== 'login')
+        ? new BadRequestException(message) : new UnauthorizedException(message);
     }
   }
 
@@ -138,7 +150,7 @@ export class AuthCodeService {
     }
 
     const action = {
-      login: '登录', register: '注册', 'bind-contact': '绑定联系方式',
+      login: '登录', register: '注册', 'bind-contact': '绑定联系方式', 'close-account': '注销账号', 'password-reset': '重置密码',
       'phone-old': '换绑手机号（原号码验证）', 'phone-new': '换绑手机号（新号码绑定）',
       'email-old': '换绑邮箱（原邮箱验证）', 'email-new': '换绑邮箱（新邮箱绑定）',
     }[purpose];

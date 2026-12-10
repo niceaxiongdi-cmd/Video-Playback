@@ -9,7 +9,7 @@ export class UsersController {
 
   @Get('search')
   @Header('Cache-Control', 'private, no-store')
-  async search(@Req() request: IncomingMessage, @Query() query: { q?: string; page?: string; limit?: string }) {
+  async search(@Req() request: IncomingMessage, @Query() query: { q?: string; page?: string; limit?: string; match?: string }) {
     return this.users.search(query, (await this.auth.current(request))?.id);
   }
 
@@ -29,5 +29,16 @@ export class UsersController {
   async follow(@Req() request: IncomingMessage, @Param('uid') uid: string, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
     return this.users.follow(validUid(uid), (await this.auth.requireAccount(request)).id, body?.following);
+  }
+}
+
+@Controller('admin/users')
+export class AdminUsersController {
+  constructor(private readonly auth: AuthService, private readonly users: UsersService) {}
+
+  @Patch(':uid/status')
+  async moderate(@Req() request: IncomingMessage, @Param('uid') uid: string, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.users.moderate(validUid(uid), (await this.auth.requireAccount(request, true)).id, body?.banned);
   }
 }

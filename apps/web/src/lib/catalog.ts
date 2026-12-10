@@ -1,6 +1,11 @@
 import type { VideoRecord, VideoState } from '@platform/shared';
+import { randomSample, recommendationLimit } from '@platform/shared/recommendation-sample.js';
 
-export const categories = ['全部', '旅行', '自然', '城市', '动画', '生活', '科技'] as const;
+export const videoCategories = [
+  { name: '旅行', slug: 'travel' }, { name: '自然', slug: 'nature' }, { name: '城市', slug: 'city' },
+  { name: '动画', slug: 'animation' }, { name: '生活', slug: 'life' }, { name: '科技', slug: 'technology' },
+] as const;
+export const categories = ['全部', ...videoCategories.map(({ name }) => name)] as const;
 
 export const videoStateLabels: Record<VideoState, string> = {
   DRAFT: '草稿', PROCESSING: '处理中', READY: '待审核', PUBLISHED: '已发布', FAILED: '处理失败', REJECTED: '已退回',
@@ -10,10 +15,16 @@ export interface Video {
   id: string;
   title: string;
   creator: string;
+  creatorUid?: string;
+  seriesName?: string;
+  episodeNumber?: number;
   category: (typeof categories)[number] | '未分类';
   cover?: string;
   duration?: string;
   views?: number;
+  clickCount?: number;
+  likeCount?: number;
+  publishedAt?: string;
   description: string;
   clip?: string;
   qualities?: { height: number; src: string }[];
@@ -33,7 +44,7 @@ function sampleQualities(name: string) {
 const spring: Video = {
   id: 'spring-beyond', title: '春之彼方', creator: 'SoraPlay 影像', category: '动画', cover: heroArtwork,
   description: '春风吹过堤岸，落樱飘进蔚蓝的天空。跟随镜头走进这支原创春日动画预告。',
-  clip: '/media/sora-spring.webm', qualities: sampleQualities('sora-spring'), duration: '00:05', tags: ['春日', '原创动画', '治愈'], episode: '春日预告',
+  clip: '/media/sora-spring.webm', qualities: sampleQualities('sora-spring'), duration: '00:05', tags: ['春日', '原创动画', '治愈', '番剧'], episode: '春日预告',
 };
 
 export const animeVideos: Video[] = [
@@ -41,7 +52,7 @@ export const animeVideos: Video[] = [
     description: '临海小镇的夏天，一封迟到的信把两位旧友带回约定的地方。', tags: ['夏日', '青春'] },
   { id: 'sakura-campus', title: '樱色校园', creator: 'SoraPlay 影像', category: '动画', tile: 1,
     description: '樱花盛开的校园里，一封未署名的来信，让两段平行的日常第一次交错。',
-    clip: '/media/sora-sakura.webm', qualities: sampleQualities('sora-sakura'), duration: '00:05', tags: ['校园', '日常', '青春', '治愈'], episode: '起始的相遇' },
+    clip: '/media/sora-sakura.webm', qualities: sampleQualities('sora-sakura'), duration: '00:05', tags: ['校园', '日常', '青春', '治愈', '番剧'], episode: '起始的相遇' },
   { id: 'star-sea', title: '星海的旅途', creator: 'SoraPlay 影像', category: '动画', tile: 2,
     description: '两位旅人在群山与湖泊之间寻找星辰坠落的方向。', tags: ['奇幻', '旅行'] },
   { id: 'wind-and-girl', title: '风与少女的物语', creator: 'SoraPlay 影像', category: '动画', tile: 3,
@@ -134,6 +145,7 @@ export const videos: Video[] = [
     views: 98800,
     description: 'Blender Foundation 的开放动画短片，通过一个森林故事展示 CG 动画制作。此条目提供完整的样片播放。',
     clip: `${media}/BigBuckBunny.mp4`,
+    tags: ['影视'],
   },
   {
     id: 'observing-stars',
@@ -155,20 +167,61 @@ export const videos: Video[] = [
     views: 68900,
     description: 'Blender Foundation 的开放动画短片，讲述 Sintel 寻找伙伴的旅程。此条目提供完整的样片播放。',
     clip: `${media}/Sintel.mp4`,
+    tags: ['影视'],
   },
 ];
 
 export const featured = spring;
 
-export function relatedVideos(video: Video) {
-  const candidates = videos.filter((item) => item.id !== video.id);
-  return [...candidates.filter((item) => item.category === video.category), ...candidates.filter((item) => item.category !== video.category)];
+export function creatorHref(video: Video) {
+  return video.creatorUid ? `/users/${video.creatorUid}` : `/creators/${encodeURIComponent(video.creator)}`;
+}
+
+export interface WatchRecommendations {
+  related: Video[];
+  others: Video[];
+}
+
+export function watchRecommendations(video: Video, database: { related: Video[]; relatedCount: number; popular: Video[] }): WatchRecommendations {
+  const tags = new Set(video.tags?.map((tag) => tag.toLowerCase()));
+  function relevance(item: Video) {
+    const sameCreator = creatorHref(item) === creatorHref(video);
+    const sameCategory = video.category !== '未分类' && item.category === video.category;
+    const matchingTags = item.tags?.filter((tag) => tags.has(tag.toLowerCase())).length ?? 0;
+    return matchingTags * 4 + (sameCategory ? 3 : 0) + (sameCreator ? 2 : 0);
+  }
+  const samples = videos.filter((item) => item.id !== video.id);
+  const relatedSamples = samples.filter((item) => relevance(item) > 0);
+  let related = [...database.related, ...relatedSamples];
+  if (database.relatedCount + relatedSamples.length > recommendationLimit) {
+    // Draw from the full catalog, even though the API only returns a sample of its related videos.
+    let remainingDatabase = database.relatedCount;
+    let remainingSamples = relatedSamples.length;
+    for (let index = 0; index < recommendationLimit; index++) {
+      if (Math.random() * (remainingDatabase + remainingSamples) < remainingDatabase) remainingDatabase--;
+      else remainingSamples--;
+    }
+    related = [
+      ...randomSample(database.related, database.relatedCount - remainingDatabase),
+      ...randomSample(relatedSamples, relatedSamples.length - remainingSamples),
+    ];
+  }
+  related.sort((a, b) => relevance(b) - relevance(a) || (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
+  const others = [...database.popular, ...samples.filter((item) => relevance(item) === 0)]
+    .sort((a, b) => Number(Boolean(b.clip)) - Number(Boolean(a.clip)) ||
+      (b.clickCount ?? b.views ?? 0) - (a.clickCount ?? a.views ?? 0) ||
+      (b.likeCount ?? 0) - (a.likeCount ?? 0) ||
+      (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''))
+    .slice(0, recommendationLimit - related.length);
+  return { related, others };
 }
 
 export function catalogVideo(video: VideoRecord): Video {
   return {
     id: video.id, title: video.title, creator: video.creator, category: video.category ?? '未分类',
-    description: video.description, clip: video.mediaUrl ?? undefined,
+    description: video.description, clip: video.mediaUrl ?? undefined, cover: video.posterUrl ?? undefined,
+    creatorUid: video.creatorUid, seriesName: video.seriesName ?? undefined, episodeNumber: video.episodeNumber ?? undefined,
+    clickCount: video.clickCount, likeCount: video.likeCount, publishedAt: video.publishedAt ?? undefined,
   };
 }
 

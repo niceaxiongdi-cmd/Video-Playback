@@ -7,6 +7,7 @@ import type { Video } from '@/lib/catalog';
 import { getWatchProgress, savePosition } from '@/lib/local-library';
 import { automaticQuality, videoConnection } from '@/lib/video-quality';
 import { useAccount } from '@/lib/account';
+import { api } from '@/lib/api';
 import { authPage } from '@/lib/auth-navigation';
 import { VideoArtwork } from './video-artwork';
 
@@ -29,10 +30,16 @@ function resumePosition(player: HTMLVideoElement, id: string) {
 
 export function Player({ video }: { video: Video }) {
   const { user } = useAccount();
-  return <VideoPlayer key={user ? 'member' : 'guest'} video={video} guest={!user} />;
+  const counted = useRef(false);
+  function recordClick() {
+    if (video.clickCount === undefined || counted.current) return;
+    counted.current = true;
+    void api(`/videos/${video.id}/click`, { method: 'POST' }).catch(() => {});
+  }
+  return <VideoPlayer key={user ? 'member' : 'guest'} video={video} guest={!user} onPlayback={recordClick} />;
 }
 
-function VideoPlayer({ video, guest }: { video: Video; guest: boolean }) {
+function VideoPlayer({ video, guest, onPlayback }: { video: Video; guest: boolean; onPlayback: () => void }) {
   const qualities = useMemo(() => guest ? video.qualities?.filter((option) => option.height <= 1080) ?? noQualities : video.qualities ?? noQualities, [guest, video.qualities]);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
@@ -229,7 +236,10 @@ function VideoPlayer({ video, guest }: { video: Video; guest: boolean }) {
                   if (guest && event.currentTarget.videoHeight > 1080) { event.currentTarget.pause(); return; }
                   setPlaying(true); storePosition(event.currentTarget, true);
                 }}
-                onPlaying={clearBufferTimer}
+                onPlaying={(event) => {
+                  clearBufferTimer();
+                  if (!guest || event.currentTarget.videoHeight <= 1080) onPlayback();
+                }}
                 onWaiting={(event) => onBuffering(event.currentTarget)}
                 onTimeUpdate={(event) => { if (!pending.current) setTime(event.currentTarget.currentTime); storePosition(event.currentTarget); }}
                 onPause={(event) => { clearBufferTimer(); setPlaying(false); storePosition(event.currentTarget, true); }}
@@ -245,7 +255,6 @@ function VideoPlayer({ video, guest }: { video: Video; guest: boolean }) {
               <VideoArtwork video={video} eager />
               <div className="player-overlay">
                 <Film size={28} /><b>这部作品暂无可播放视频</b>
-                <Link className="button button-primary" href={`/video/${video.id}`}>查看作品详情</Link>
               </div>
             </>
           )}

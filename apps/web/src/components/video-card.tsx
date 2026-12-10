@@ -3,10 +3,10 @@ import { Play } from 'lucide-react';
 import { formatViews, type Video } from '@/lib/catalog';
 import { VideoArtwork } from './video-artwork';
 
-export function VideoCard({ video, play = false }: { video: Video; play?: boolean }) {
+export function VideoCard({ video }: { video: Video }) {
   return (
     <article className="video-card">
-      <Link href={`/${play ? 'watch' : 'video'}/${video.id}`} className="video-card-link">
+      <Link href={`/watch/${video.id}`} className="video-card-link">
         <div className="thumbnail">
           <VideoArtwork video={video} />
           {video.duration && <span className="duration">{video.duration}</span>}

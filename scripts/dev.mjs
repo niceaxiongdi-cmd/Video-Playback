@@ -106,15 +106,8 @@ async function waitForReady(url, deadline) {
   return false;
 }
 
-async function openWhenReady(url, webOnly) {
+async function openWhenReady(url) {
   const deadline = Date.now() + 120_000;
-  if (!webOnly) {
-    const apiOrigin = process.env.API_ORIGIN ?? `http://127.0.0.1:${process.env.API_PORT ?? 4000}`;
-    if (!await waitForReady(`${apiOrigin}/api/health/live`, deadline)) {
-      if (!stopping) console.warn(`[api] Still waiting for the API. Open ${url} to browse the site.`);
-      return;
-    }
-  }
   if (await waitForReady(url, deadline)) {
     if (!stopping) openBrowser(url);
   } else if (!stopping) {
@@ -133,13 +126,24 @@ const { values } = parseArgs({
   options: { port: { type: 'string', short: 'p' }, hostname: { type: 'string', short: 'H' } },
   strict: false,
 });
-run('web', 'dev', '-w', '@platform/web', '--', '--port', process.env.WEB_PORT, ...webArgs);
-if (!webOnly) run('api', 'dev:server');
+if (!webOnly) {
+  const apiOrigin = process.env.API_ORIGIN ?? `http://127.0.0.1:${process.env.API_PORT ?? 4000}`;
+  const authHealth = new URL('/api/health/auth', apiOrigin);
+  run('api', 'dev:server');
+  console.log('[api] Waiting for sign-in services before starting the website.');
+  if (!await waitForReady(authHealth, Date.now() + 120_000) && !stopping) {
+    console.error('[api] Sign-in is not ready. Check PostgreSQL, database migrations, Redis and the session configuration.');
+    stop(1);
+  }
+}
 
-const port = Number(values.port ?? process.env.WEB_PORT);
-if (!args.includes('--no-open') && Number.isInteger(port) && port > 0 && port <= 65_535) {
-  let browserHost = values.hostname ?? 'localhost';
-  if (browserHost === '0.0.0.0' || browserHost === '::') browserHost = 'localhost';
-  if (browserHost.includes(':') && !browserHost.startsWith('[')) browserHost = `[${browserHost}]`;
-  void openWhenReady(`http://${browserHost}:${port}/`, webOnly);
+if (!stopping) {
+  run('web', 'dev', '-w', '@platform/web', '--', '--port', process.env.WEB_PORT, ...webArgs);
+  const port = Number(values.port ?? process.env.WEB_PORT);
+  if (!args.includes('--no-open') && Number.isInteger(port) && port > 0 && port <= 65_535) {
+    let browserHost = values.hostname ?? 'localhost';
+    if (browserHost === '0.0.0.0' || browserHost === '::') browserHost = 'localhost';
+    if (browserHost.includes(':') && !browserHost.startsWith('[')) browserHost = `[${browserHost}]`;
+    void openWhenReady(`http://${browserHost}:${port}/`);
+  }
 }

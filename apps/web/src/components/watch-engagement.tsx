@@ -11,7 +11,7 @@ export function WatchEngagement({ videoId, persisted, children }: { videoId: str
   const count = persisted ? onlineCount : comments.filter((comment) => comment.videoId === videoId).length;
 
   return <>
-    <div className="watch-action-row"><VideoActions id={videoId} commentCount={count} /></div>
+    <div className="watch-action-row"><VideoActions id={videoId} commentCount={count} persisted={persisted} /></div>
     {children}
     <Comments videoId={videoId} persisted={persisted} count={count} onCount={setOnlineCount} />
   </>;

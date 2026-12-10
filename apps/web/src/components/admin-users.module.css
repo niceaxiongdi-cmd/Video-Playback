@@ -1,0 +1,17 @@
+.table { --avatar-column-width: 3.25rem; table-layout: fixed; min-width: 32rem; }
+.table td { overflow-wrap: anywhere; }
+.avatarColumn { width: var(--avatar-column-width); }
+.table .profileCell { position: relative; padding: 0; }
+.profileLink {
+  display: grid;
+  grid-template-columns: var(--avatar-column-width) repeat(3, minmax(0, 1fr));
+  align-items: center;
+}
+.profileLink > span { padding: 9px 12px; }
+.profileLink > span:first-child { padding-inline-end: 0; }
+.profileLink::after { content: ''; position: absolute; inset: 0; }
+.profileCell:has(.profileLink:is(:hover, :focus-visible)) { background: var(--surface-raised); }
+.profileLink:focus-visible { outline-offset: -2px; }
+.avatar { width: 2rem; height: 2rem; }
+.table .action { text-align: right; white-space: nowrap; }
+.action .banButton, .action .banButton:hover { color: #c93149; border-color: currentColor; }

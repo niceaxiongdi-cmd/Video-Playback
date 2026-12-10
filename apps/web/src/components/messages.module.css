@@ -1,4 +1,6 @@
 .menu { position: relative; }
+.messageLink { position: relative; }
+.unreadCount { position: absolute; top: 0; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: #ba2540; color: #fff; font-size: 11px; font-weight: 750; line-height: 18px; text-align: center; }
 .preview { position: absolute; inset: calc(100% + 8px) 0 auto auto; width: min(355px, calc(100vw - 88px)); padding: 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 10px 32px #25193732; }
 .preview::before { content: ''; position: absolute; inset: -8px 0 auto; height: 8px; }
 .previewHeading { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 5px 9px; }
@@ -11,6 +13,11 @@
 .sidebar h1 { font-size: 23px; font-weight: 800; margin: 0 8px 12px; }
 .sidebar > p { margin: 8px; }
 .sidebar ul { max-height: 65vh; overflow: auto; }
+.reviewNotices { min-width: 0; padding: 18px; }
+.reviewNotices h2 { font-size: 20px; font-weight: 750; margin-bottom: 12px; }
+.reviewNotice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.reviewNotice p { margin: 4px 0; }
+.reviewNotice time { color: var(--muted); font-size: 12px; }
 .row { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; border-radius: 9px; }
 .row:hover, .row[aria-current='page'] { background: var(--surface-raised); }
 .avatar { width: 36px; height: 36px; flex: none; }

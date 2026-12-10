@@ -5,9 +5,11 @@ export interface HealthReport {
   services: Record<'postgres' | 'redis' | 'minio', ServiceStatus>;
 }
 
+export type AccountStatus = 'ACTIVE' | 'BANNED' | 'CLOSED';
+
 export interface Account {
   id: string;
-  uid: number;
+  uid: string;
   email: string | null;
   phone: string | null;
   displayName: string;
@@ -21,7 +23,8 @@ export interface Account {
 }
 
 export interface PublicUser {
-  uid: number;
+  uid: string;
+  status: AccountStatus;
   displayName: string;
   bio: string;
   avatarUrl: string | null;
@@ -41,14 +44,39 @@ export interface DirectMessage {
   createdAt: string;
 }
 export interface Conversation { peer: ChatUser; latest: DirectMessage }
+export interface VideoReviewNotice {
+  id: string;
+  videoId: string;
+  title: string;
+  approved: boolean;
+  createdAt: string;
+  readAt: string | null;
+}
 export type MessageEvent = { type: 'message'; message: DirectMessage; requestId?: string }
-  | { type: 'error'; message: string; requestId?: string };
+  | { type: 'error'; message: string; requestId?: string }
+  | { type: 'direct-messages-read' }
+  | { type: 'review-notices'; videoChanged: boolean };
 
 export type AuthChannel = 'phone' | 'email';
 export type CodePurpose = 'login' | 'register';
 
 export type VideoState = 'DRAFT' | 'PROCESSING' | 'READY' | 'PUBLISHED' | 'FAILED' | 'REJECTED';
 export type VideoCategory = '旅行' | '自然' | '城市' | '动画' | '生活' | '科技';
+export type VideoSort = 'likes' | 'clicks' | 'published';
+export type SortDirection = 'asc' | 'desc';
+
+export interface VideoSearchFilters {
+  category?: string;
+  tag?: string;
+  year?: string;
+  sort?: VideoSort;
+  direction?: SortDirection;
+}
+
+export interface VideoEngagement {
+  liked: boolean;
+  likeCount: number;
+}
 
 export interface CatalogTerm {
   name: string;
@@ -84,9 +112,27 @@ export interface VideoRecord {
   categorySlug: string | null;
   tags: string[];
   creator: string;
+  creatorUid: string;
+  seriesName: string | null;
+  episodeNumber: number | null;
   status: VideoState;
   sourceName: string | null;
   updatedAt: string;
   publishedAt: string | null;
+  clickCount: number;
+  likeCount: number;
   mediaUrl: string | null;
+  posterUrl: string | null;
+}
+
+export interface VideoEpisode {
+  id: string;
+  title: string;
+  episodeNumber: number;
+}
+
+export interface VideoRecommendationCandidates {
+  related: VideoRecord[];
+  relatedCount: number;
+  popular: VideoRecord[];
 }
