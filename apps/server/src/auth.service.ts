@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import type { Prisma } from '@platform/database';
-import type { Account } from '@platform/shared';
+import type { Account, AuthChannel } from '@platform/shared';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { promisify } from 'node:util';
@@ -11,7 +11,10 @@ import { InfrastructureService } from './infrastructure/infrastructure.service.j
 import { hashRefreshToken, readAccess, refreshHash, sessionSeconds, setSessionCookies, signingKey } from './session-token.js';
 
 const derivePassword = promisify(scrypt) as (password: string, salt: string, length: number) => Promise<Buffer>;
-const accountSelection = { id: true, email: true, phone: true, displayName: true, bio: true, avatar: { select: { id: true } }, role: { select: { key: true } } } as const;
+const accountSelection = {
+  id: true, uid: true, email: true, phone: true, displayName: true, bio: true, showFollowing: true, showFollowers: true,
+  avatar: { select: { id: true } }, role: { select: { key: true } }, _count: { select: { following: true, followers: true } },
+} as const;
 const databaseUnavailableCodes = new Set(['P1000', 'P1001', 'P1002', 'P1003', 'P1008', 'P1010', 'P1017', 'P2024']);
 
 function databaseErrorCode(error: unknown) {
@@ -36,9 +39,9 @@ async function accountQuery<T>(query: Promise<T>): Promise<T> {
   }
 }
 
-function account({ avatar, role, ...user }: Prisma.UserGetPayload<{ select: typeof accountSelection }>): Account {
-  const { id, email, phone, displayName, bio } = user;
-  return { id, email, phone, displayName, bio, avatarUrl: avatar ? `/api/auth/avatars/${avatar.id}` : null, role: role.key };
+function account({ avatar, role, _count, ...user }: Prisma.UserGetPayload<{ select: typeof accountSelection }>): Account {
+  return { ...user, avatarUrl: avatar ? `/api/auth/avatars/${avatar.id}` : null, role: role.key,
+    followingCount: _count.following, followerCount: _count.followers };
 }
 
 function contactWhere(contact: AuthContact) {
@@ -207,6 +210,11 @@ export class AuthService {
     const user = await this.requireAccount(request);
     if ('phone' in body || 'email' in body) throw new BadRequestException('请通过独立的账号安全流程修改绑定信息。');
     const data: Prisma.UserUpdateInput = {};
+    for (const field of ['showFollowing', 'showFollowers'] as const) {
+      if (body[field] === undefined) continue;
+      if (typeof body[field] !== 'boolean') throw new BadRequestException('列表公开设置无效。');
+      data[field] = body[field];
+    }
     if (body.displayName !== undefined) data.displayName = displayNameFrom(body.displayName);
     if (body.bio !== undefined) data.bio = bioFrom(body.bio);
     if (body.avatar !== undefined && body.avatar !== null) {
@@ -227,45 +235,87 @@ export class AuthService {
     return Buffer.from(avatar.image);
   }
 
-  private async phoneChange(request: IncomingMessage, input: unknown) {
+  private async pendingContactBinding(request: IncomingMessage, body: Record<string, unknown>) {
     const user = await this.requireAccount(request);
-    if (!user.phone) throw new BadRequestException('此账号未绑定原手机号，无法通过旧手机更换。');
-    if (user.id === developmentAccountId && !this.codes.consoleDelivery) throw new ForbiddenException('本地测试账号只能通过开发终端验证。');
-    const old: AuthContact = { channel: 'phone', value: user.phone };
-    const next = authContact({ channel: 'phone', identifier: input });
-    if (next.value === old.value) throw new BadRequestException('新手机号须与原号码不同。');
-    if (next.value === developmentAccountPhone) throw new BadRequestException('请选择其他手机号。');
-    return { user, old, next, scope: `phone-change:${user.id}:${old.value}:${next.value}` };
+    if (user.id === developmentAccountId) throw new ForbiddenException('本地测试账号无法绑定联系方式。');
+    if (body.channel !== 'phone' && body.channel !== 'email') throw new BadRequestException('请选择绑定手机或邮箱。');
+    const contact = authContact(body);
+    const label = contact.channel === 'phone' ? '手机号' : '邮箱';
+    if (user[contact.channel]) throw new ConflictException(`此账号已绑定${label}。`);
+    if (contact.channel === 'phone' && contact.value === developmentAccountPhone) throw new BadRequestException('请选择其他手机号。');
+    return { user, contact, label, scope: `contact-binding:${user.id}` };
   }
 
-  async sendPhoneChangeCode(request: IncomingMessage, body: Record<string, unknown>, phase: 'old' | 'new') {
-    const { user, old, next, scope } = await this.phoneChange(request, body.phone);
-    if (phase === 'new') {
-      await this.codes.requireOldPhoneProof(scope, body.proof);
-      const used = await accountQuery(this.db.user.findUnique({ where: { phone: next.value }, select: { id: true } }));
-      if (used) throw new ConflictException('该手机号已绑定其他账号。');
+  async sendContactBindingCode(request: IncomingMessage, body: Record<string, unknown>) {
+    const { user, contact, label, scope } = await this.pendingContactBinding(request, body);
+    await this.codes.limit('contact-binding-send', user.id, 12, 3600);
+    const used = await accountQuery(this.db.user.findUnique({ where: contactWhere(contact), select: { id: true } }));
+    if (used) throw new ConflictException(`该${label}已绑定其他账号。`);
+    return this.codes.send(contact, 'bind-contact', request.socket.remoteAddress ?? 'unknown', true, scope);
+  }
+
+  async bindContact(request: IncomingMessage, body: Record<string, unknown>) {
+    const { user, contact, label, scope } = await this.pendingContactBinding(request, body);
+    await this.codes.confirm(contact, 'bind-contact', body.code, scope);
+    try {
+      const updated = await accountQuery(this.db.user.update({
+        where: { id: user.id, AND: [{ [contact.channel]: null }] }, data: contactWhere(contact), select: accountSelection,
+      }));
+      return account(updated);
+    } catch (error) {
+      const code = databaseErrorCode(error);
+      if (code === 'P2002') throw new ConflictException(`该${label}已绑定其他账号。`);
+      if (code === 'P2025') throw new ConflictException(`此账号的${label}绑定状态已变化，请刷新后重试。`);
+      throw error;
     }
-    await this.codes.limit('phone-change-send', user.id, 12, 3600);
-    return this.codes.send(phase === 'old' ? old : next, phase === 'old' ? 'phone-old' : 'phone-new', request.socket.remoteAddress ?? 'unknown', true, scope);
   }
 
-  async verifyOldPhone(request: IncomingMessage, body: Record<string, unknown>) {
-    const { old, scope } = await this.phoneChange(request, body.phone);
-    return this.codes.confirmOldPhone(old, body.code, scope);
+  private async contactChange(request: IncomingMessage, channel: AuthChannel, input: unknown) {
+    const user = await this.requireAccount(request);
+    const label = channel === 'phone' ? '手机号' : '邮箱';
+    const current = user[channel];
+    if (!current) throw new BadRequestException(`此账号尚未绑定${label}。`);
+    if (user.id === developmentAccountId && (channel !== 'phone' || !this.codes.consoleDelivery)) {
+      throw new ForbiddenException('本地测试账号只能通过开发终端验证。');
+    }
+    const old: AuthContact = { channel, value: current };
+    const next = authContact({ channel, identifier: input });
+    if (next.value === old.value) throw new BadRequestException(`新${label}须与原${label}不同。`);
+    if (channel === 'phone' && next.value === developmentAccountPhone) throw new BadRequestException('请选择其他手机号。');
+    return { user, old, next, label, scope: `${channel}-change:${user.id}:${old.value}:${next.value}` };
   }
 
-  async updatePhone(request: IncomingMessage, body: Record<string, unknown>) {
-    const { user, old, next, scope } = await this.phoneChange(request, body.phone);
-    await this.codes.requireOldPhoneProof(scope, body.proof);
-    await this.codes.confirm(next, 'phone-new', body.code, scope);
+  async sendContactChangeCode(request: IncomingMessage, body: Record<string, unknown>, channel: AuthChannel, phase: 'old' | 'new') {
+    const { user, old, next, label, scope } = await this.contactChange(request, channel, body[channel]);
+    if (phase === 'new') {
+      await this.codes.requireOldContactProof(channel, scope, body.proof);
+      const used = await accountQuery(this.db.user.findUnique({ where: contactWhere(next), select: { id: true } }));
+      if (used) throw new ConflictException(`该${label}已绑定其他账号。`);
+    }
+    await this.codes.limit(`${channel}-change-send`, user.id, 12, 3600);
+    return this.codes.send(phase === 'old' ? old : next, `${channel}-${phase}`, request.socket.remoteAddress ?? 'unknown', true, scope);
+  }
+
+  async verifyOldContact(request: IncomingMessage, body: Record<string, unknown>, channel: AuthChannel) {
+    const { old, scope } = await this.contactChange(request, channel, body[channel]);
+    return this.codes.confirmOldContact(old, body.code, scope);
+  }
+
+  async updateContact(request: IncomingMessage, body: Record<string, unknown>, channel: AuthChannel) {
+    const { user, old, next, label, scope } = await this.contactChange(request, channel, body[channel]);
+    const tokenHash = readAccess(request)?.sid;
+    if (!tokenHash) throw new UnauthorizedException('请先登录。');
+    await this.codes.requireOldContactProof(channel, scope, body.proof);
+    await this.codes.confirm(next, `${channel}-new`, body.code, scope);
     return account(await accountQuery(this.db.$transaction(async (tx) => {
-      const result = await tx.user.updateMany({ where: { id: user.id, phone: old.value }, data: { phone: next.value } });
-      if (!result.count) throw new ConflictException('原手机号已发生变化，请刷新后重试。');
-      const tokenHash = readAccess(request)?.sid;
+      const result = await tx.user.updateMany({ where: { id: user.id, ...contactWhere(old) }, data: contactWhere(next) });
+      if (!result.count) throw new ConflictException(`原${label}已发生变化，请刷新后重试。`);
+      const session = await tx.session.findUnique({ where: { tokenHash }, select: { expiresAt: true } });
+      if (!session || session.expiresAt <= new Date()) throw new UnauthorizedException('登录会话已失效，请重新登录。');
       await tx.session.deleteMany({ where: { userId: user.id, tokenHash: { not: tokenHash } } });
       return tx.user.findUniqueOrThrow({ where: { id: user.id }, select: accountSelection });
     })).catch((error: unknown) => {
-      if (databaseErrorCode(error) === 'P2002') throw new ConflictException('该手机号已绑定其他账号。');
+      if (databaseErrorCode(error) === 'P2002') throw new ConflictException(`该${label}已绑定其他账号。`);
       throw error;
     }));
   }

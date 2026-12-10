@@ -5,9 +5,12 @@ import { ArrowUp, ArrowUpRight, Cloud, LogIn, LogOut, Menu, Play, Search, Settin
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { AccountAvatar } from '@/components/account-avatar';
+import { MessageMenu } from '@/components/messages';
 import { AccountProvider, useAccount } from '@/lib/account';
-import { authPage, isAuthPage } from '@/lib/auth-navigation';
-import { mascotArtwork } from '@/lib/catalog';
+import { authPage, needsAccount } from '@/lib/auth-navigation';
+import { MessageConnection } from '@/lib/message-connection';
+import avatarStyles from './account-avatar.module.css';
 import styles from './account-menu.module.css';
 
 const links = [
@@ -56,14 +59,14 @@ function BackToTop() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  return <AccountProvider><SessionGate>{children}</SessionGate></AccountProvider>;
+  return <AccountProvider><MessageConnection><SessionGate>{children}</SessionGate></MessageConnection></AccountProvider>;
 }
 
 function SessionGate({ children }: { children: ReactNode }) {
   const { user, loading, error, retry } = useAccount();
   const pathname = usePathname();
   const router = useRouter();
-  const publicPage = isAuthPage(pathname);
+  const publicPage = !needsAccount(pathname);
 
   useEffect(() => {
     if (publicPage || loading || error || user) return;
@@ -116,7 +119,7 @@ function AccountMenu() {
       trigger.current?.focus();
     }}>
     <button ref={trigger} type="button" className={`avatar-button ${styles.trigger}`} aria-label="账户菜单" aria-controls={panelId} aria-expanded={open} onClick={() => setOpen((previous) => !previous)}>
-      <img src={user?.avatarUrl || mascotArtwork} alt="" width={40} height={40} />
+      <AccountAvatar className={avatarStyles.header} src={user?.avatarUrl} name={user?.displayName} />
     </button>
     <nav className={styles.panel} id={panelId} aria-label="账户菜单" hidden={!open}>
       {user && <p className={styles.name}>{user.displayName}</p>}
@@ -155,11 +158,12 @@ function Frame({ children }: { children: ReactNode }) {
         <Navigation />
         <form className="top-search" action="/search" role="search">
           <Search size={17} aria-hidden="true" />
-          <input name="q" type="search" placeholder="搜索视频、番剧或创作者" aria-label="搜索视频、番剧或创作者" />
+          <input name="q" type="search" placeholder="搜索视频、昵称或 UID" aria-label="搜索视频、昵称或 UID" />
         </form>
         <div className="header-actions">
           <Link className="icon-button mobile-search" href="/search" aria-label="搜索"><Search size={19} /></Link>
           <Link className="header-upload" href="/upload" aria-label="上传视频"><UploadCloud size={18} /><span>上传</span></Link>
+          <MessageMenu />
           <AccountMenu />
         </div>
       </div>

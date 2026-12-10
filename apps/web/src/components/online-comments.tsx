@@ -7,6 +7,8 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { mascotArtwork } from '@/lib/catalog';
+import { CommentLogin } from './comment-login';
+import styles from './social.module.css';
 
 function CommentEntry({ videoId, comment, isReply, refresh }: { videoId: string; comment: VideoComment; isReply: boolean; refresh: () => void }) {
   const [showReplies, setShowReplies] = useState(false);
@@ -88,9 +90,31 @@ function CommentThread({ videoId, parentId, onReply, onCount }: { videoId: strin
   </>;
 }
 
+function GuestThread({ videoId, onCount }: { videoId: string; onCount: (count: number) => void }) {
+  const [preview, setPreview] = useState<VideoCommentPage>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api<VideoCommentPage>(`/videos/${videoId}/comments?limit=3`, { signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted) { setPreview(result); onCount(result.commentCount); }
+    }).catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message); });
+    return () => controller.abort();
+  }, [videoId, onCount]);
+  return <>
+    {error && <p role="alert" className="form-status">{error}</p>}
+    {preview && <ul className="comment-list">{preview.items.slice(0, 3).map((comment) => <li key={comment.id} className={comment.parentId ? styles.previewReply : undefined}>
+      <span className="comment-avatar">{Array.from(comment.author.displayName)[0]}</span>
+      <div className="comment-entry-body"><strong>{comment.author.displayName}</strong>
+        <time dateTime={comment.createdAt}>{new Date(comment.createdAt).toLocaleDateString('zh-CN')}</time><p>{comment.body}</p></div>
+    </li>)}</ul>}
+    <CommentLogin />
+  </>;
+}
+
 export function OnlineComments({ videoId, count, onCount }: { videoId: string; count: number | null; onCount: (count: number) => void }) {
+  const { user } = useAccount();
   return <section id="watch-comments" className="watch-comments" aria-labelledby="comments-title">
     <div className="section-heading"><h2 id="comments-title">评论 {count !== null && <span>（{count}）</span>}</h2></div>
-    <CommentThread videoId={videoId} onCount={onCount} />
+    {user ? <CommentThread key={user.id} videoId={videoId} onCount={onCount} /> : <GuestThread key={videoId} videoId={videoId} onCount={onCount} />}
   </section>;
 }

@@ -1,0 +1,33 @@
+import { Body, Controller, Get, Header, Param, Patch, Query, Req } from '@nestjs/common';
+import type { IncomingMessage } from 'node:http';
+import { AuthService, requireAppRequest } from './auth.service.js';
+import { UsersService, validUid } from './users.service.js';
+
+@Controller('users')
+export class UsersController {
+  constructor(private readonly auth: AuthService, private readonly users: UsersService) {}
+
+  @Get('search')
+  @Header('Cache-Control', 'private, no-store')
+  async search(@Req() request: IncomingMessage, @Query() query: { q?: string; page?: string; limit?: string }) {
+    return this.users.search(query, (await this.auth.current(request))?.id);
+  }
+
+  @Get(':uid')
+  @Header('Cache-Control', 'private, no-store')
+  async profile(@Req() request: IncomingMessage, @Param('uid') uid: string) {
+    return this.users.profile(validUid(uid), (await this.auth.current(request))?.id);
+  }
+
+  @Get(':uid/connections')
+  @Header('Cache-Control', 'private, no-store')
+  async connections(@Req() request: IncomingMessage, @Param('uid') uid: string, @Query() query: { kind?: string; page?: string; limit?: string }) {
+    return this.users.connections(validUid(uid), query.kind, query, (await this.auth.current(request))?.id);
+  }
+
+  @Patch(':uid/follow')
+  async follow(@Req() request: IncomingMessage, @Param('uid') uid: string, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.users.follow(validUid(uid), (await this.auth.requireAccount(request)).id, body?.following);
+  }
+}

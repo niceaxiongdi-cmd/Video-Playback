@@ -5,6 +5,7 @@ import { InfrastructureService } from './infrastructure/infrastructure.service.j
 import { pagination } from './pagination.js';
 
 const publicVideo = { status: 'PUBLISHED', deletedAt: null } as const;
+const newest = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.CommentOrderByWithRelationInput[];
 const selection = {
   id: true, parentId: true, body: true, createdAt: true,
   author: { select: { id: true, displayName: true } },
@@ -45,12 +46,24 @@ export class CommentService {
       await this.checkThread(tx, videoId, parent);
       const total = await tx.comment.count({ where });
       const comments = await tx.comment.findMany({ where, select: selection,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: pageSize,
+        orderBy: newest, skip, take: pageSize,
       });
       const commentCount = parent ? total : await tx.comment.count({ where: {
         videoId, deletedAt: null, OR: [{ parentId: null }, { parent: { deletedAt: null } }],
       } });
       return { items: comments.map(commentRecord), page, pageSize, total, commentCount };
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  async preview(videoId: string): Promise<VideoCommentPage> {
+    const pageSize = 3;
+    return this.infrastructure.database.$transaction(async (tx) => {
+      await this.checkThread(tx, videoId, null);
+      const roots = await tx.comment.findMany({ where: { videoId, parentId: null, deletedAt: null }, orderBy: newest, take: pageSize,
+        select: { ...selection, replies: { where: { deletedAt: null }, select: selection, orderBy: newest, take: pageSize - 1 } } });
+      const commentCount = await tx.comment.count({ where: { videoId, deletedAt: null, OR: [{ parentId: null }, { parent: { deletedAt: null } }] } });
+      const items = roots.flatMap(({ replies, ...root }) => [root, ...replies]).slice(0, pageSize).map(commentRecord);
+      return { items, page: 1, pageSize, total: commentCount, commentCount, preview: true };
     }, { isolationLevel: 'RepeatableRead' });
   }
 

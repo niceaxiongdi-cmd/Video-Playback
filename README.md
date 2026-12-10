@@ -97,6 +97,16 @@ AUTH_QQ_SMTP_AUTH_CODE=
 
 可用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成 `AUTH_CODE_SECRET`。重启服务后，在注册页选择「邮箱注册」并点击「发送验证码」。运行 `npm run test:auth-email` 可用模拟 SMTP 检查注册邮件、授权失败和服务器拒收。
 
+## 局域网私信与公开资料
+
+首次更新后执行 `npm run db:deploy` 并重启服务。系统会为已有和新注册账号分配唯一 UID。使用顶部搜索框输入昵称或 UID，打开用户主页即可关注对方或发起私信。「账号设置」可分别设置关注列表和粉丝列表的公开状态。
+
+本地开发可运行 `npm run dev -- --hostname 0.0.0.0`。同一局域网的设备均访问宿主机的 `http://<局域网 IPv4>:3000`，登录不同账号后即可通过同一网站收发消息。Windows 防火墙需要允许私有网络访问该网站端口。
+
+Docker Desktop 的 `yoho-video` 可在 `.env.yoho` 设置 `WEB_BIND_HOST=<宿主机局域网 IPv4>`，按前文重新启动项目，再用宿主机的局域网地址和网站端口访问。WebSocket 复用网站入口，数据库、Redis 和 MinIO 无需对局域网开放。
+
+游客可以打开公开页面，评论预览最多三条（含回复）。游客最高可播放 1080p，只有更高清原文件的视频需要登录后观看。
+
 ## 上传与发布
 
 1. 在 `/register` 注册账户。作品和会话保存到 PostgreSQL，Redis 用于限制账户接口的请求频率。
@@ -115,7 +125,7 @@ AUTH_QQ_SMTP_AUTH_CODE=
 | `POST /api/videos`、`PATCH /api/videos/:id`、`DELETE /api/videos/:id` | 创建草稿、编辑可修改的作品、删除自己的作品 |
 | `GET /api/categories`、`GET /api/tags?q=关键词` | 查看分类和公开视频的标签 |
 | `GET /api/videos/search` | 搜索公开作品，支持 `q`、`category`、`tag`、`page`、`limit`。分类和标签参数使用各自的 `slug`。 |
-| `GET /api/videos/:id/comments` | 分页读取公开作品的评论，提供 `parentId` 时分页读取该评论的回复 |
+| `GET /api/videos/:id/comments` | 游客可预览前三条评论（含回复）。登录后可分页查看评论，使用 `parentId` 查看指定评论的回复。 |
 | `POST /api/videos/:id/comments` | 登录后发表 `body`，提供 `parentId` 时回复指定评论 |
 
 分页结果包含 `items`、`total`、`page` 和 `pageSize`。浏览器通过同源路径请求 API，写操作带有 `X-Frame-Request: 1`。
@@ -125,11 +135,13 @@ AUTH_QQ_SMTP_AUTH_CODE=
 | 路由 | 用途 |
 | --- | --- |
 | `/` | 分类导航、推荐专题、视频卡片和排序 |
-| `/search?q=关键词` | 按标题、作者、简介、分类或标签查找公开视频和样片 |
+| `/search?q=关键词` | 按标题、作者、简介、分类或标签查找视频，也可以按昵称或 UID 找用户 |
 | `/video/[id]` | 作品海报、简介、选集和相关推荐 |
 | `/watch/[id]` | 播放控制、播放列表、继续观看、点赞、收藏、评论和分享 |
 | `/login`、`/register` | 手机号和邮箱注册，密码或验证码登录 |
 | `/upload` | 预览本地视频、编辑草稿、上传并提交审核 |
+| `/messages` | 查看私信会话和历史记录，实时收发消息 |
+| `/users/[uid]`、`/users/[uid]/connections` | 查看公开个人资料及用户允许公开的关注、粉丝列表 |
 | `/profile?tab=favorites\|history\|drafts\|account` | 查看作品、账户资料、本机收藏和观看历史 |
 | `/admin?tab=review\|catalog` | 查看依赖健康状态，管理员可审核并发布作品 |
 

@@ -57,12 +57,27 @@ export class AuthController {
     return new StreamableFile(await this.auth.avatar(id), { type: 'image/jpeg' });
   }
 
+  @Post('me/contact/code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  contactBindingCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.sendContactBindingCode(request, body ?? {});
+  }
+
+  @Patch('me/contact')
+  @Header('Cache-Control', 'no-store')
+  bindContact(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.bindContact(request, body ?? {});
+  }
+
   @Post('me/phone/old-code')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   oldPhoneCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
-    return this.auth.sendPhoneChangeCode(request, body ?? {}, 'old');
+    return this.auth.sendContactChangeCode(request, body ?? {}, 'phone', 'old');
   }
 
   @Post('me/phone/verify-old')
@@ -70,7 +85,7 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   verifyOldPhone(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
-    return this.auth.verifyOldPhone(request, body ?? {});
+    return this.auth.verifyOldContact(request, body ?? {}, 'phone');
   }
 
   @Post('me/phone/new-code')
@@ -78,14 +93,45 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   newPhoneCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
-    return this.auth.sendPhoneChangeCode(request, body ?? {}, 'new');
+    return this.auth.sendContactChangeCode(request, body ?? {}, 'phone', 'new');
   }
 
   @Patch('me/phone')
   @Header('Cache-Control', 'no-store')
   updatePhone(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
-    return this.auth.updatePhone(request, body ?? {});
+    return this.auth.updateContact(request, body ?? {}, 'phone');
+  }
+
+  @Post('me/email/old-code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  oldEmailCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.sendContactChangeCode(request, body ?? {}, 'email', 'old');
+  }
+
+  @Post('me/email/verify-old')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  verifyOldEmail(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.verifyOldContact(request, body ?? {}, 'email');
+  }
+
+  @Post('me/email/new-code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  newEmailCode(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.sendContactChangeCode(request, body ?? {}, 'email', 'new');
+  }
+
+  @Patch('me/email')
+  @Header('Cache-Control', 'no-store')
+  updateEmail(@Req() request: IncomingMessage, @Body() body: Record<string, unknown> = {}) {
+    requireAppRequest(request);
+    return this.auth.updateContact(request, body ?? {}, 'email');
   }
 
   @Post('logout')

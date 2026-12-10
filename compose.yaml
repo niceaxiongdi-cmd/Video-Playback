@@ -133,7 +133,7 @@ services:
     image: nginx:1.30.4-alpine
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${YOHO_WEB_PORT:-8080}:80"
+      - "${WEB_BIND_HOST:-127.0.0.1}:${YOHO_WEB_PORT:-8080}:80"
     volumes:
       - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:

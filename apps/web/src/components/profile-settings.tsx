@@ -5,10 +5,12 @@ import { ArrowLeft, Camera, ChevronRight, LogOut, Shield, UserRound } from 'luci
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
+import { AccountAvatar } from '@/components/account-avatar';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
-import { mascotArtwork } from '@/lib/catalog';
 import { maskPhone, prepareAvatar } from '@/lib/profile-details';
+import avatarStyles from './account-avatar.module.css';
+import { FollowPrivacy } from './social';
 
 export function ProfileEdit() {
   const { user } = useAccount();
@@ -29,7 +31,7 @@ function ProfileEditor({ user }: { user: Account }) {
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const locked = busy || preparing;
-  const preview = avatar ? `data:image/jpeg;base64,${avatar}` : (avatar === undefined ? user.avatarUrl : null) || mascotArtwork;
+  const preview = avatar ? `data:image/jpeg;base64,${avatar}` : avatar === undefined ? user.avatarUrl : null;
   const dirty = displayName.trim() !== user.displayName || bio.trim() !== (user.bio ?? '') || avatar !== undefined;
 
   async function pickAvatar(file: File) {
@@ -61,7 +63,7 @@ function ProfileEditor({ user }: { user: Account }) {
     <form className="panel stack-form account-settings-card" aria-labelledby="profile-settings-title" onSubmit={save}>
       <h1 className="account-settings-heading" id="profile-settings-title"><UserRound size={20} aria-hidden="true" />修改个人资料</h1>
       <div className="account-photo">
-        <img className="account-photo-preview" src={preview} width={86} height={86} alt="头像预览" />
+        <AccountAvatar className={`account-photo-preview ${avatarStyles.preview}`} src={preview} name={displayName} label="头像预览" />
         <div>
           <div className="form-actions">
             <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => {
@@ -105,9 +107,15 @@ export function AccountSecurity({ user }: { user: Account }) {
       <h2 className="account-settings-heading" id="account-security-title"><Shield size={20} aria-hidden="true" />账号安全</h2>
       <div className="account-security-row">
         <div><strong>绑定手机</strong><p>{user.phone ? maskPhone(user.phone) : '未绑定'}</p></div>
-        {user.phone && <Link className="text-link" href="/profile/phone">更换手机号 <ChevronRight size={15} aria-hidden="true" /></Link>}
+        {user.phone ? <Link className="text-link" href="/profile/phone" aria-label="去换绑手机号">去换绑 <ChevronRight size={15} aria-hidden="true" /></Link>
+          : <Link className="text-link" href="/profile/bind/phone" aria-label="去绑定手机">去绑定 <ChevronRight size={15} aria-hidden="true" /></Link>}
       </div>
-      {user.email && <div className="account-security-row"><div><strong>绑定邮箱</strong><p>{user.email}</p></div></div>}
+      <div className="account-security-row">
+        <div><strong>绑定邮箱</strong><p>{user.email || '未绑定'}</p></div>
+        {user.email ? <Link className="text-link" href="/profile/email" aria-label="去换绑邮箱">去换绑 <ChevronRight size={15} aria-hidden="true" /></Link>
+          : <Link className="text-link" href="/profile/bind/email" aria-label="去绑定邮箱">去绑定 <ChevronRight size={15} aria-hidden="true" /></Link>}
+      </div>
+      <FollowPrivacy key={user.id} user={user} />
       <button className="button button-subtle" type="button" disabled={busy} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{busy ? '退出中…' : '退出登录'}</button>
       {error && <p className="form-status" role="alert">{error}</p>}
     </section>

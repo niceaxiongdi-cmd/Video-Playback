@@ -1,0 +1,26 @@
+.uid { display: inline-block; color: var(--muted); font-size: .44em; font-weight: 650; vertical-align: middle; white-space: nowrap; }
+.stat { position: relative; }
+.stat a::after { content: ''; position: absolute; inset: 0; }
+.stat:focus-within, .stat:hover { color: var(--accent-dark); }
+.people { display: grid; gap: 12px; margin-bottom: 18px; }
+.people h1 { font-size: 22px; font-weight: 800; }
+.people > h2 { margin: 0; }
+.personList { list-style: none; margin: 0; padding: 0; }
+.personList li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding: 10px 0; }
+.person { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.person:hover strong { color: var(--accent-dark); }
+.person small { display: block; color: var(--muted); }
+.smallAvatar { width: 42px; height: 42px; flex: none; }
+.followAction { display: grid; gap: 5px; justify-items: end; }
+.privacy { display: grid; justify-items: start; gap: 9px; width: 100%; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.privacy fieldset { display: grid; gap: 7px; }
+.privacy legend { font-weight: 700; margin-bottom: 6px; }
+.privacy label { display: flex; align-items: center; gap: 8px; }
+.privacy input { accent-color: var(--accent-dark); }
+.previewReply { margin-inline-start: min(34px, 6vw); }
+.commentGate { min-height: 125px; position: relative; isolation: isolate; display: grid; place-items: center; overflow: hidden; }
+.fadedComment { position: absolute; inset: 0; z-index: -1; display: grid; grid-template-columns: 32px 1fr; align-content: start; gap: 9px; padding: 17px; filter: blur(4px); mask-image: linear-gradient(black, transparent); }
+.fadedComment i { grid-row: span 2; width: 30px; height: 30px; border-radius: 50%; background: var(--line); }
+.fadedComment span { height: 12px; border-radius: 8px; background: var(--line); }
+.fadedComment span:nth-child(2) { width: 66%; }
+.commentPrompt { display: grid; gap: 7px; justify-items: center; color: var(--muted); padding: 10px; }

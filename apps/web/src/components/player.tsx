@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Film, Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import type { Video } from '@/lib/catalog';
 import { getWatchProgress, savePosition } from '@/lib/local-library';
 import { automaticQuality, videoConnection } from '@/lib/video-quality';
+import { useAccount } from '@/lib/account';
+import { authPage } from '@/lib/auth-navigation';
 import { VideoArtwork } from './video-artwork';
 
 const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -26,7 +28,12 @@ function resumePosition(player: HTMLVideoElement, id: string) {
 }
 
 export function Player({ video }: { video: Video }) {
-  const qualities = video.qualities ?? noQualities;
+  const { user } = useAccount();
+  return <VideoPlayer key={user ? 'member' : 'guest'} video={video} guest={!user} />;
+}
+
+function VideoPlayer({ video, guest }: { video: Video; guest: boolean }) {
+  const qualities = useMemo(() => guest ? video.qualities?.filter((option) => option.height <= 1080) ?? noQualities : video.qualities ?? noQualities, [guest, video.qualities]);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
   const [enhanced, setEnhanced] = useState(false);
@@ -34,6 +41,8 @@ export function Player({ video }: { video: Video }) {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [height, setHeight] = useState(0);
+  const [guestSourceDenied, setGuestSourceDenied] = useState(false);
+  const qualityRestricted = guest && (height > 1080 || guestSourceDenied);
   const [quality, setQuality] = useState(0);
   const [activeQuality, setActiveQuality] = useState(() => automaticQuality(qualities));
   const [autoCeiling, setAutoCeiling] = useState(Infinity);
@@ -103,7 +112,7 @@ export function Player({ video }: { video: Video }) {
 
   async function togglePlayback() {
     const player = playerRef.current;
-    if (!player || pending.current) return;
+    if (!player || pending.current || (guest && player.videoHeight > 1080)) return;
     if (player.paused) {
       try {
         await player.play();
@@ -132,6 +141,12 @@ export function Player({ video }: { video: Video }) {
     const total = Number.isFinite(player.duration) ? player.duration : 0;
     setDuration(total);
     setHeight(player.videoHeight);
+    if (guest && player.videoHeight > 1080) {
+      player.pause();
+      pending.current = null;
+      setSwitching(false);
+      return;
+    }
     const restore = pending.current;
     if (restore) {
       const position = Math.min(restore.time, total || restore.time);
@@ -165,6 +180,11 @@ export function Player({ video }: { video: Video }) {
     setSwitching(false);
     setFailed(true);
     setPlaying(false);
+    if (guest && source?.startsWith('/api/')) {
+      void fetch(source, { method: 'HEAD', cache: 'no-store' }).then((result) => {
+        if (result.status === 403) setGuestSourceDenied(true);
+      }).catch(() => {});
+    }
   }
 
   function onBuffering(player: HTMLVideoElement) {
@@ -199,13 +219,16 @@ export function Player({ video }: { video: Video }) {
           {video.clip ? (
             <>
               <video
-                ref={playerRef} controls={!enhanced} playsInline preload="metadata" poster={video.clipPoster ?? video.cover} src={source} aria-label={video.title}
+                ref={playerRef} controls={!enhanced && !guest} playsInline preload="metadata" poster={video.clipPoster ?? video.cover} src={source} aria-label={video.title}
                 onError={mediaError}
                 onLoadedMetadata={(event) => loadMetadata(event.currentTarget)}
                 onDurationChange={(event) => {
                   if (Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration);
                 }}
-                onPlay={(event) => { setPlaying(true); storePosition(event.currentTarget, true); }}
+                onPlay={(event) => {
+                  if (guest && event.currentTarget.videoHeight > 1080) { event.currentTarget.pause(); return; }
+                  setPlaying(true); storePosition(event.currentTarget, true);
+                }}
                 onPlaying={clearBufferTimer}
                 onWaiting={(event) => onBuffering(event.currentTarget)}
                 onTimeUpdate={(event) => { if (!pending.current) setTime(event.currentTarget.currentTime); storePosition(event.currentTarget); }}
@@ -215,7 +238,7 @@ export function Player({ video }: { video: Video }) {
                 onClick={enhanced ? () => void togglePlayback() : undefined}
               />
               {time === 0 && !playing && !failed && video.tile !== undefined && <div className="player-art"><VideoArtwork video={video} eager /></div>}
-              {enhanced && !playing && !failed && !switching && <button type="button" className="video-play-center" aria-label="播放视频" onClick={() => void togglePlayback()}><Play size={26} fill="currentColor" /></button>}
+              {enhanced && !qualityRestricted && !playing && !failed && !switching && <button type="button" className="video-play-center" aria-label="播放视频" onClick={() => void togglePlayback()}><Play size={26} fill="currentColor" /></button>}
             </>
           ) : (
             <>
@@ -237,7 +260,7 @@ export function Player({ video }: { video: Video }) {
                 setTime(player.currentTime);
               }} />
             <div className="player-control-row">
-              <button type="button" className="icon-button" aria-label={playing ? '暂停' : '播放'} disabled={failed || switching} onClick={() => void togglePlayback()}>{playing ? <Pause size={19} /> : <Play size={19} />}</button>
+              <button type="button" className="icon-button" aria-label={playing ? '暂停' : '播放'} disabled={failed || switching || qualityRestricted} onClick={() => void togglePlayback()}>{playing ? <Pause size={19} /> : <Play size={19} />}</button>
               <button type="button" className="icon-button" aria-label={muted || volume === 0 ? '取消静音' : '静音'} onClick={() => {
                 if (!playerRef.current) return;
                 const player = playerRef.current;
@@ -265,8 +288,9 @@ export function Player({ video }: { video: Video }) {
           </div>
         )}
       </div>
-      {failed && video.clip && <p role="alert" className="media-error">视频加载失败。 {video.clip.startsWith('/') ? <a className="text-link" href={video.clip}>打开原始媒体</a> : <Link className="text-link" href="/watch/polar-night">打开本地样片</Link>}</p>}
+      {failed && !qualityRestricted && video.clip && <p role="alert" className="media-error">视频加载失败。 {video.clip.startsWith('/') ? <a className="text-link" href={video.clip}>打开原始媒体</a> : <Link className="text-link" href="/watch/polar-night">打开本地样片</Link>}</p>}
       {message && <p className="form-status" role="status">{message}</p>}
+      {qualityRestricted && <p className="form-status" role="status">游客最高可观看 1080p。 <Link className="text-link" href={authPage('/login', `/watch/${video.id}`)}>登录后观看原画</Link></p>}
     </>
   );
 }

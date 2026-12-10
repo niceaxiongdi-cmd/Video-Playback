@@ -4,12 +4,16 @@ import Link from 'next/link';
 import { Bookmark, FileVideo, History, House, Pencil, Plus, Settings, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { VideoRecord } from '@platform/shared';
+import { AccountAvatar } from '@/components/account-avatar';
 import { AccountSecurity } from '@/components/profile-settings';
 import { VideoCard, VideoGrid } from '@/components/video-card';
-import { animeVideos, catalogVideo, mascotArtwork, type Video, videoStateLabels, videos } from '@/lib/catalog';
+import { animeVideos, catalogVideo, type Video, videoStateLabels, videos } from '@/lib/catalog';
 import { draftLabels, removeHistory, useLibrary } from '@/lib/local-library';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
+import avatarStyles from './account-avatar.module.css';
+import { ConnectionStatistics } from './social';
+import styles from './social.module.css';
 
 const tabs = [
   { id: 'home', label: '我的主页', icon: House },
@@ -101,9 +105,10 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
     <div className="panel profile-hub">
       <div className="profile-sky" aria-hidden="true" />
       <div className="profile-banner">
-        <img className="profile-avatar" src={user?.avatarUrl || mascotArtwork} alt="" width={104} height={104} />
-        <div className="profile-identity"><h1>{user?.displayName ?? '访客'}</h1><p>{user ? (user.bio || '个人中心') : '登录后管理你的作品与账户'}</p></div>
+        <AccountAvatar className={`profile-avatar ${avatarStyles.profile}`} src={user?.avatarUrl} name={user?.displayName} />
+        <div className="profile-identity"><h1>{user?.displayName ?? '访客'} {user && <small className={styles.uid}>UID {user.uid}</small>}</h1><p>{user ? (user.bio || '个人中心') : '登录后管理你的作品与账户'}</p></div>
         <dl className="profile-statistics">
+          {user && <ConnectionStatistics profile={user} />}
           <div><dt>收藏</dt><dd>{favorites.length}</dd></div><div><dt>观看记录</dt><dd>{Object.keys(history).length}</dd></div>
         </dl>
       </div>
@@ -118,6 +123,7 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
         </div>
         <dl>
           <div><dt>昵称</dt><dd>{user.displayName}</dd></div>
+          <div><dt>UID</dt><dd>{user.uid}</dd></div>
           <div><dt>个性签名</dt><dd>{user.bio || '还没有填写个性签名。'}</dd></div>
         </dl>
       </section>}

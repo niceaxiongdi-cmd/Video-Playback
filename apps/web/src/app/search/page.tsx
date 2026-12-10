@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { VideoGrid } from '@/components/video-card';
+import { UserSearchResults } from '@/components/social';
 import { searchVideos } from '@/lib/catalog';
 import { getPublicSearch } from '@/lib/server-catalog';
 
@@ -27,7 +28,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         <input type="search" name="q" aria-label="关键词" defaultValue={query} maxLength={160} placeholder="输入关键词" />
         <button className="button button-primary" type="submit"><Search size={17} /> 搜索</button>
       </form>
-      <p className="results-count">{query ? `“${query}” · ` : ''}共 {count} 个结果</p>
+      {query && <UserSearchResults key={query} query={query} />}
+      <p className="results-count">{query ? `“${query}” · ` : ''}共 {count} 个视频结果</p>
       {results.length ? <VideoGrid videos={results} /> : <p className="empty-state">没有找到匹配的视频。请试试其他关键词。</p>}
       {(pageCount > 1 || page > 1) && <nav className="form-actions" aria-label="搜索结果分页">
         {page > 1 && <Link className="button button-subtle" href={href(Math.min(page - 1, pageCount))}>上一页</Link>}

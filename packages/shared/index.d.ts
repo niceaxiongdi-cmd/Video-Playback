@@ -7,13 +7,42 @@ export interface HealthReport {
 
 export interface Account {
   id: string;
+  uid: number;
   email: string | null;
   phone: string | null;
   displayName: string;
   bio: string;
   avatarUrl: string | null;
   role: string;
+  followingCount: number;
+  followerCount: number;
+  showFollowing: boolean;
+  showFollowers: boolean;
 }
+
+export interface PublicUser {
+  uid: number;
+  displayName: string;
+  bio: string;
+  avatarUrl: string | null;
+  followingCount: number;
+  followerCount: number;
+  followed: boolean;
+}
+
+export interface ConnectionPage extends PageResult<PublicUser> { hidden: boolean }
+
+export type ChatUser = Pick<PublicUser, 'uid' | 'displayName' | 'avatarUrl'>;
+export interface DirectMessage {
+  id: string;
+  sender: ChatUser;
+  recipient: ChatUser;
+  body: string;
+  createdAt: string;
+}
+export interface Conversation { peer: ChatUser; latest: DirectMessage }
+export type MessageEvent = { type: 'message'; message: DirectMessage; requestId?: string }
+  | { type: 'error'; message: string; requestId?: string };
 
 export type AuthChannel = 'phone' | 'email';
 export type CodePurpose = 'login' | 'register';
@@ -44,6 +73,7 @@ export interface VideoComment {
 
 export interface VideoCommentPage extends PageResult<VideoComment> {
   commentCount: number;
+  preview?: boolean;
 }
 
 export interface VideoRecord {

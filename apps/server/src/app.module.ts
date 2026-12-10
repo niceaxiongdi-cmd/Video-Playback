@@ -8,9 +8,14 @@ import { CatalogController, VideoController, VideoReviewController } from './vid
 import { VideoService } from './video.service.js';
 import { CommentController } from './comment.controller.js';
 import { CommentService } from './comment.service.js';
+import { MessagesController } from './messages.controller.js';
+import { MessagesService } from './messages.service.js';
+import { MessageSocket } from './message-socket.js';
+import { UsersController } from './users.controller.js';
+import { UsersService } from './users.service.js';
 
 @Module({
-  controllers: [HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController],
-  providers: [InfrastructureService, AuthService, AuthCodeService, VideoService, CommentService],
+  controllers: [HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController, UsersController, MessagesController],
+  providers: [InfrastructureService, AuthService, AuthCodeService, VideoService, CommentService, UsersService, MessagesService, MessageSocket],
 })
 export class AppModule {}

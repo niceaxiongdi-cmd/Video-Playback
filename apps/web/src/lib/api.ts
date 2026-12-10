@@ -41,7 +41,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   };
   if (path === '/auth/logout' && refreshInFlight) await refreshInFlight.catch(() => {});
   let response = await send();
-  const usesSession = !path.startsWith('/auth/') || path === '/auth/me' || path.startsWith('/auth/me/phone');
+  const usesSession = !path.startsWith('/auth/') || path === '/auth/me' || path.startsWith('/auth/me/');
   if (response.status === 401 && usesSession && !signal?.aborted) {
     await refreshSession();
     response = await send();

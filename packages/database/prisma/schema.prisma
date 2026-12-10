@@ -48,11 +48,14 @@ model Role {
 
 model User {
   id           String         @id @default(uuid()) @db.Uuid
+  uid          Int            @unique @default(autoincrement())
   email        String?        @unique @db.VarChar(320)
   phone        String?        @unique @db.VarChar(16)
   passwordHash String
   displayName  String         @db.VarChar(80)
   bio          String         @default("") @db.VarChar(160)
+  showFollowing Boolean       @default(true)
+  showFollowers Boolean       @default(true)
   avatar       UserAvatar?
   roleId       String         @db.Uuid
   role         Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
@@ -64,8 +67,38 @@ model User {
   likes        Like[]
   favorites    Favorite[]
   watchHistory WatchHistory[]
+  following    Follow[]       @relation("Following")
+  followers    Follow[]       @relation("Followers")
+  sentMessages DirectMessage[] @relation("SentMessages")
+  receivedMessages DirectMessage[] @relation("ReceivedMessages")
 
   @@index([roleId])
+}
+
+model Follow {
+  followerId String   @db.Uuid
+  targetId   String   @db.Uuid
+  createdAt  DateTime @default(now())
+  follower   User     @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  target     User     @relation("Followers", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, targetId])
+  @@index([targetId, createdAt, followerId])
+  @@index([followerId, createdAt, targetId])
+}
+
+model DirectMessage {
+  id          String   @id @default(uuid()) @db.Uuid
+  senderId    String   @db.Uuid
+  recipientId String   @db.Uuid
+  body        String   @db.VarChar(2000)
+  createdAt   DateTime @default(now())
+  sender      User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient   User     @relation("ReceivedMessages", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, createdAt, id])
+  @@index([recipientId, createdAt, id])
+  @@index([senderId, recipientId, createdAt, id])
 }
 
 model Session {

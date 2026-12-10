@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AppModule } from './app.module.js';
+import { MessageSocket } from './message-socket.js';
 
 async function bootstrap() {
   const envFile = resolve(__dirname, '../../../.env');
@@ -12,6 +13,7 @@ async function bootstrap() {
   const development = process.env.FRAME_DEV === '1';
   const app = await NestFactory.create(AppModule, development ? { logger: ['error', 'warn'] } : {});
   app.setGlobalPrefix('api');
+  app.get(MessageSocket).attach(app.getHttpServer());
   app.enableShutdownHooks();
   const port = Number(process.env.API_PORT ?? 4000);
   await app.listen(port, process.env.API_HOST ?? '127.0.0.1');

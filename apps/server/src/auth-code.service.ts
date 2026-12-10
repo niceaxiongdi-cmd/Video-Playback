@@ -10,7 +10,7 @@ const resendAfter = 60;
 const expiresAfter = 300;
 const maxAttempts = 5;
 const redisUnavailable = '账户服务暂时无法使用 Redis，请检查 Redis 服务后重试。';
-type VerificationPurpose = CodePurpose | 'phone-old' | 'phone-new';
+type VerificationPurpose = CodePurpose | `${AuthChannel}-${'old' | 'new'}` | 'bind-contact';
 
 const consumeCode = `
 local digest = redis.call('HGET', KEYS[1], 'digest')
@@ -73,7 +73,7 @@ export class AuthCodeService {
     await this.limit('code-contact', identity, 6, 3600);
     if (deliver) {
       const code = String(randomInt(1_000_000)).padStart(6, '0');
-      const key = this.codeKey(purpose, identity, scope);
+      const key = this.codeKey(purpose, identity, contact.channel, scope);
       const digest = this.codeDigest(purpose, identity, code, contact.channel, scope);
       await this.deliver(contact, purpose, code, consoleDelivery);
       const result = await this.redis.multi().hset(key, { digest, attempts: 0 }).expire(key, expiresAfter).exec().catch(() => null);
@@ -82,19 +82,19 @@ export class AuthCodeService {
     return { retryAfterSeconds: resendAfter, delivery: consoleDelivery ? 'console' : 'provider' } as const;
   }
 
-  private codeKey(purpose: VerificationPurpose, identity: string, scope?: string) {
-    return `frame:auth:code:${purpose}:${identity}${scope ? `:${this.digest(scope)}` : ''}`;
+  private codeKey(purpose: VerificationPurpose, identity: string, channel: AuthChannel, scope?: string) {
+    return `frame:auth:code:${purpose}:${identity}${scope ? `:${this.digest(scope, channel)}` : ''}`;
   }
 
   private codeDigest(purpose: VerificationPurpose, identity: string, code: string, channel: AuthChannel, scope?: string) {
-    return this.digest(`${purpose}:${identity}:${code}${scope ? `:${this.digest(scope)}` : ''}`, channel);
+    return this.digest(`${purpose}:${identity}:${code}${scope ? `:${this.digest(scope, channel)}` : ''}`, channel);
   }
 
   async confirm(contact: AuthContact, purpose: VerificationPurpose, codeInput: unknown, scope?: string) {
     const code = typeof codeInput === 'string' ? codeInput.trim() : '';
     if (!/^\d{6}$/.test(code)) throw new BadRequestException('请输入 6 位验证码。');
     const identity = this.contactKey(contact);
-    const key = this.codeKey(purpose, identity, scope);
+    const key = this.codeKey(purpose, identity, contact.channel, scope);
     const digest = this.codeDigest(purpose, identity, code, contact.channel, scope);
     const result = await this.redis.eval(consumeCode, 1, key, digest, maxAttempts)
       .catch(() => { throw new ServiceUnavailableException(redisUnavailable); });
@@ -104,20 +104,21 @@ export class AuthCodeService {
     }
   }
 
-  async confirmOldPhone(contact: AuthContact, code: unknown, scope: string) {
-    await this.confirm(contact, 'phone-old', code, scope);
+  async confirmOldContact(contact: AuthContact, code: unknown, scope: string) {
+    const { channel } = contact;
+    await this.confirm(contact, `${channel}-old`, code, scope);
     const proof = randomBytes(32).toString('hex');
-    await this.redis.set(`frame:auth:phone-proof:${this.digest(proof)}`, this.digest(scope), 'EX', 600)
+    await this.redis.set(`frame:auth:${channel}-proof:${this.digest(proof, channel)}`, this.digest(scope, channel), 'EX', 600)
       .catch(() => { throw new ServiceUnavailableException(redisUnavailable); });
     return { proof, expiresInSeconds: 600 };
   }
 
-  async requireOldPhoneProof(scope: string, proof: unknown) {
-    const rejected = () => new ForbiddenException('原手机号验证已失效，请重新验证。');
+  async requireOldContactProof(channel: AuthChannel, scope: string, proof: unknown) {
+    const rejected = () => new ForbiddenException(`原${channel === 'phone' ? '手机号' : '邮箱'}验证已失效，请重新验证。`);
     if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) throw rejected();
-    const verified = await this.redis.get(`frame:auth:phone-proof:${this.digest(proof)}`)
+    const verified = await this.redis.get(`frame:auth:${channel}-proof:${this.digest(proof, channel)}`)
       .catch(() => { throw new ServiceUnavailableException(redisUnavailable); });
-    if (verified !== this.digest(scope)) throw rejected();
+    if (verified !== this.digest(scope, channel)) throw rejected();
   }
 
   private async deliver(contact: AuthContact, purpose: VerificationPurpose, code: string, consoleDelivery: boolean) {
@@ -136,7 +137,11 @@ export class AuthCodeService {
       throw new ServiceUnavailableException('短信验证码发送渠道配置无效。');
     }
 
-    const action = { login: '登录', register: '注册', 'phone-old': '更换手机号（原号码验证）', 'phone-new': '更换手机号（新号码绑定）' }[purpose];
+    const action = {
+      login: '登录', register: '注册', 'bind-contact': '绑定联系方式',
+      'phone-old': '换绑手机号（原号码验证）', 'phone-new': '换绑手机号（新号码绑定）',
+      'email-old': '换绑邮箱（原邮箱验证）', 'email-new': '换绑邮箱（新邮箱绑定）',
+    }[purpose];
     const message = `SoraPlay ${action}验证码：${code}。5 分钟内有效，请勿转发。`;
     const emailProvider = process.env.AUTH_EMAIL_PROVIDER || 'resend';
     if (contact.channel === 'email' && emailProvider === 'qq') {

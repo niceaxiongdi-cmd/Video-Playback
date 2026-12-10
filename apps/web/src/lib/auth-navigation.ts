@@ -4,6 +4,10 @@ export function isAuthPage(path: string) {
   return path === '/login' || path === '/register';
 }
 
+export function needsAccount(path: string) {
+  return /^\/(?:profile|upload|admin|messages)(?:\/|$)/.test(path);
+}
+
 export function returnPath(value: unknown) {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value)) return undefined;
   const base = 'https://soraplay.local';

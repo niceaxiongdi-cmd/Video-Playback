@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { Prisma } from '@platform/database';
 import type { Account, CatalogTerm, PageResult, VideoCategory, VideoRecord } from '@platform/shared';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
+import { videoHeight } from './video-height.js';
 
 const maxUpload = 100 * 1024 * 1024;
 const categories: Record<VideoCategory, string> = { 旅行: 'travel', 自然: 'nature', 城市: 'city', 动画: 'animation', 生活: 'life', 科技: 'technology' };
@@ -106,6 +107,7 @@ function byteRange(header: string, size: number) {
 
 @Injectable()
 export class VideoService {
+  private readonly originalHeights = new Map<string, Promise<number | undefined>>();
   private readonly logger = new Logger(VideoService.name);
 
   constructor(private readonly infrastructure: InfrastructureService) {}
@@ -280,6 +282,24 @@ export class VideoService {
       throw new NotFoundException('视频文件未找到。');
     }
     const size = source.sizeBytes == null ? (await this.storage.statObject(source.bucket, source.objectKey)).size : Number(source.sizeBytes);
+    if (!user) {
+      const key = `${source.bucket}/${source.objectKey}`;
+      let height = this.originalHeights.get(key);
+      if (!height) {
+        height = videoHeight(source.contentType, size, async (offset, bytes) => {
+          const chunks: Buffer[] = [];
+          for await (const chunk of await this.storage.getPartialObject(source.bucket, source.objectKey, offset, bytes)) chunks.push(Buffer.from(chunk));
+          return Buffer.concat(chunks);
+        });
+        if (this.originalHeights.size >= 128) {
+          const oldest = this.originalHeights.keys().next().value;
+          if (oldest) this.originalHeights.delete(oldest);
+        }
+        this.originalHeights.set(key, height);
+      }
+      const pixels = await height.catch((cause: unknown) => { this.originalHeights.delete(key); throw cause; });
+      if (!pixels || pixels > 1080) throw new ForbiddenException('游客最高可观看 1080p，请登录后播放此原画。');
+    }
     response.setHeader('Accept-Ranges', 'bytes');
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
