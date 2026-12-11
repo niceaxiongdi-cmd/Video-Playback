@@ -2,6 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from 'react';
 import { retiredSampleVideoIds } from '@platform/shared/built-in-video-ids.js';
+import type { FavoriteFolder } from '@platform/shared';
 import type { Video } from './catalog';
 
 const key = 'frame-library-v1';
@@ -41,6 +42,7 @@ export interface LocalComment {
 
 interface Library {
   favorites: string[];
+  favoriteFolders: FavoriteFolder[];
   likes: string[];
   history: Record<string, HistoryEntry>;
   drafts: Draft[];
@@ -49,7 +51,7 @@ interface Library {
   dismissedVideos: string[];
 }
 
-const empty: Library = { favorites: [], likes: [], history: {}, drafts: [], comments: [], watchLater: [], dismissedVideos: [] };
+const empty: Library = { favorites: [], favoriteFolders: [], likes: [], history: {}, drafts: [], comments: [], watchLater: [], dismissedVideos: [] };
 const emptySnapshot = JSON.stringify(empty);
 
 function snapshot() {
@@ -96,6 +98,9 @@ export function useLibrary() {
     return {
       ...library,
       favorites: library.favorites.filter((id) => !retiredSamples.has(id)),
+      favoriteFolders: library.favoriteFolders.map((folder) => ({
+        ...folder, videoIds: folder.videoIds.filter((id) => !retiredSamples.has(id)),
+      })),
       history: Object.fromEntries(Object.entries(library.history).filter(([id]) => !retiredSamples.has(id))),
       watchLater: library.watchLater.filter(({ id }) => !retiredSamples.has(id)),
     };
@@ -116,19 +121,42 @@ function update(change: (library: Library) => Library) {
   }
 }
 
-function toggleVideo(field: 'favorites' | 'likes', id: string) {
-  return update((library) => ({
-    ...library,
-    [field]: library[field].includes(id) ? library[field].filter((item) => item !== id) : [...library[field], id],
-  }));
+export function createLocalFavoriteFolder(folder: FavoriteFolder) {
+  return update((library) => ({ ...library, favoriteFolders: [...library.favoriteFolders, folder] }));
 }
 
-export function toggleFavorite(id: string) {
-  return toggleVideo('favorites', id);
+export function setLocalFavorite(folderId: string, videoId: string, saved: boolean) {
+  const membership = (ids: string[]) => saved ? [videoId, ...ids.filter((id) => id !== videoId)] : ids.filter((id) => id !== videoId);
+  return update((library) => folderId === 'default'
+    ? { ...library, favorites: membership(library.favorites) }
+    : { ...library, favoriteFolders: library.favoriteFolders.map((folder) => folder.id === folderId
+      ? { ...folder, videoIds: membership(folder.videoIds) } : folder) });
+}
+
+const favoriteImportKey = 'frame-favorites-import-v1';
+
+export function claimLegacyFavorites(accountId: string) {
+  try {
+    const claim = JSON.parse(localStorage.getItem(favoriteImportKey) ?? 'null') as { accountId?: string; complete?: boolean } | null;
+    if (claim && (claim.complete || claim.accountId !== accountId)) return [];
+    const ids = parse(snapshot()).favorites.filter((id) => typeof id === 'string' && !retiredSamples.has(id));
+    if (ids.length) localStorage.setItem(favoriteImportKey, JSON.stringify({ accountId, complete: false }));
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+export function finishLegacyFavoritesImport(accountId: string) {
+  try {
+    localStorage.setItem(favoriteImportKey, JSON.stringify({ accountId, complete: true }));
+  } catch { /* Repeating the import is safe if storage is unavailable. */ }
 }
 
 export function toggleLike(id: string) {
-  return toggleVideo('likes', id);
+  return update((library) => ({
+    ...library, likes: library.likes.includes(id) ? library.likes.filter((item) => item !== id) : [...library.likes, id],
+  }));
 }
 
 export function setWatchLater(video: Video, saved: boolean) {

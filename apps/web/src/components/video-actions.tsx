@@ -1,14 +1,15 @@
 'use client';
 
-import { Bookmark, MessageCircle, Share2, ThumbsUp, Users } from 'lucide-react';
+import { MessageCircle, Share2, ThumbsUp, Users } from 'lucide-react';
 import type { VideoEngagement } from '@platform/shared';
 import { useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
-import { getWatchProgress, toggleFavorite, toggleLike, useLibrary } from '@/lib/local-library';
+import { getWatchProgress, toggleLike, useLibrary } from '@/lib/local-library';
 import { authPage } from '@/lib/auth-navigation';
 import { WatchPlaybackContext } from '@/lib/watch-playback';
+import { FavoriteFolderDialog } from './favorite-folder-dialog';
 
 export function VideoActions({ id, commentCount, persisted = false, canWatchTogether = false }: {
   id: string; commentCount?: number | null; persisted?: boolean; canWatchTogether?: boolean;
@@ -18,7 +19,6 @@ export function VideoActions({ id, commentCount, persisted = false, canWatchToge
   const position = useContext(WatchPlaybackContext);
   const router = useRouter();
   const [creating, setCreating] = useState(false);
-  const saved = library.favorites.includes(id);
   const useOnlineLike = persisted && Boolean(user);
   const [engagement, setEngagement] = useState<{ viewer?: string; value: VideoEngagement }>();
   const visibleEngagement = engagement?.viewer === user?.id ? engagement?.value : undefined;
@@ -80,11 +80,8 @@ export function VideoActions({ id, commentCount, persisted = false, canWatchToge
       title={persisted && !user ? '游客点赞只保存在当前浏览器' : undefined} onClick={() => void like()}>
       <ThumbsUp size={16} /> {liked ? '已点赞' : '点赞'} {showCounts && <span className="action-count">{persisted ? visibleEngagement?.likeCount ?? '—' : Number(liked)}</span>}
     </button>
-    <button type="button" className="button button-subtle" aria-pressed={saved} title={showCounts ? '当前浏览器的收藏记录' : undefined} onClick={() => setFeedback(toggleFavorite(id) ? '' : '无法保存收藏。')}>
-      <Bookmark size={16} fill={saved ? 'currentColor' : 'none'} /> {saved ? '已收藏' : '收藏'}
-      {showCounts && <span className="action-count">{Number(saved)}</span>}
-    </button>
-    {showCounts && <a className="button button-subtle" href="#watch-comments"><MessageCircle size={16} /> 评论 <span className="action-count">{commentCount ?? '—'}</span></a>}
+    <FavoriteFolderDialog videoId={id} showCount={showCounts} />
+    {showCounts && <span className="watch-comment-count"><MessageCircle size={16} aria-hidden="true" /> 评论 <span className="action-count">{commentCount ?? '—'}</span></span>}
     {canWatchTogether ? <details className="watch-share">
       <summary className="button button-subtle"><Share2 size={16} /> 分享</summary>
       <div className="watch-share-menu">

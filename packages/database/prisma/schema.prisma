@@ -74,6 +74,7 @@ model User {
   comments     Comment[]
   likes        Like[]
   favorites    Favorite[]
+  favoriteFolders FavoriteFolder[]
   watchHistory WatchHistory[]
   following    Follow[]       @relation("Following")
   followers    Follow[]       @relation("Followers")
@@ -262,6 +263,28 @@ model Favorite {
   @@id([userId, videoId])
   @@index([userId, createdAt, videoId])
   @@index([videoId])
+}
+
+model FavoriteFolder {
+  id        String               @id @default(uuid()) @db.Uuid
+  userId    String               @db.Uuid
+  name      String               @db.VarChar(40)
+  createdAt DateTime             @default(now())
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     FavoriteFolderItem[]
+
+  @@unique([userId, name])
+  @@index([userId, createdAt])
+}
+
+model FavoriteFolderItem {
+  folderId  String         @db.Uuid
+  videoKey  String         @db.VarChar(80)
+  createdAt DateTime       @default(now())
+  folder    FavoriteFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@id([folderId, videoKey])
+  @@index([folderId, createdAt])
 }
 
 model WatchHistory {

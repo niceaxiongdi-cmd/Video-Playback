@@ -13,6 +13,8 @@ import { draftLabels, removeHistory, useLibrary } from '@/lib/local-library';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { useReviewUpdates } from '@/lib/message-connection';
+import { useFavoriteFolders } from '@/lib/use-favorite-folders';
+import { ProfileFavoriteFolders } from './profile-favorite-folders';
 import avatarStyles from './account-avatar.module.css';
 import { ConnectionStatistics } from './social';
 import styles from './social.module.css';
@@ -104,11 +106,12 @@ function Works({ userId, overview }: { userId?: string; overview: boolean }) {
 }
 
 export function ProfileContent({ tab, published }: { tab: ProfileTab; published: Video[] }) {
-  const { favorites, history } = useLibrary();
+  const { history } = useLibrary();
+  const favoriteLibrary = useFavoriteFolders();
   const { user } = useAccount();
   const [feedback, setFeedback] = useState('');
   const catalog = [...published, ...videos];
-  const savedVideos = favorites.toReversed().flatMap((id) => catalog.filter((video) => video.id === id));
+  const savedCount = favoriteLibrary.folders ? new Set(favoriteLibrary.folders.flatMap((folder) => folder.videoIds)).size : '—';
   const historyVideos = catalog.filter((video) => history[video.id]).sort((a, b) => history[b.id].viewedAt - history[a.id].viewedAt);
 
   return (
@@ -119,7 +122,7 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
         <div className="profile-identity"><h1>{user?.displayName ?? '访客'} {user && <small className={styles.uid}>UID {user.uid}</small>}</h1><p>{user ? (user.bio || '个人中心') : '登录后管理你的作品与账户'}</p></div>
         <dl className="profile-statistics">
           {user && <ConnectionStatistics profile={user} />}
-          <div><dt>收藏</dt><dd>{favorites.length}</dd></div><div><dt>观看记录</dt><dd>{Object.keys(history).length}</dd></div>
+          <div><dt>收藏</dt><dd>{savedCount}</dd></div><div><dt>观看记录</dt><dd>{Object.keys(history).length}</dd></div>
         </dl>
       </div>
       <nav className="tab-row" aria-label="个人中心">
@@ -137,7 +140,7 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
           <div><dt>个性签名</dt><dd>{user.bio || '还没有填写个性签名。'}</dd></div>
         </dl>
       </section>}
-      {tab === 'favorites' && (savedVideos.length ? <VideoGrid videos={savedVideos} /> : <div className="empty-state"><p>你收藏的视频会出现在这里。</p><Link className="button button-subtle" href="/">发现视频</Link></div>)}
+      {tab === 'favorites' && <ProfileFavoriteFolders catalog={catalog} folders={favoriteLibrary.folders} error={favoriteLibrary.error} retry={favoriteLibrary.retry} />}
       {tab === 'history' && (historyVideos.length ? (
         <div className="video-grid">
           {historyVideos.map((video) => {

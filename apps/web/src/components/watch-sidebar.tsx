@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { creatorHref, formatVideoDate, type Video, type WatchRecommendations } from '@/lib/catalog';
 import { EpisodeList } from './episode-list';
 import { VideoArtwork } from './video-artwork';
+import { WatchSidebarScroll } from './watch-sidebar-scroll';
 import styles from './watch-sidebar.module.css';
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeZone: 'Asia/Shanghai' });
@@ -28,15 +29,10 @@ export function WatchSidebar({ currentId, episodes, recommendations }: {
   currentId: string; episodes: VideoEpisode[]; recommendations: WatchRecommendations;
 }) {
   const { related, others } = recommendations;
-  return <aside className={styles.sidebar} aria-label="选集与相关推荐">
-    {episodes.length > 1 && <EpisodeList episodes={episodes} currentId={currentId} />}
-    {related.length > 0 && <section aria-labelledby="watch-related-title">
-      <h2 id="watch-related-title">相关推荐</h2>
-      <RecommendationList items={related} />
-    </section>}
-    {others.length > 0 && <section aria-labelledby="watch-more-title">
-      <h2 id="watch-more-title">{related.length ? '更多推荐' : '推荐视频'}</h2>
-      <RecommendationList items={others} />
-    </section>}
-  </aside>;
+  const items = [...related, ...others];
+  const episodePicker = episodes.length > 1 ? <EpisodeList episodes={episodes} currentId={currentId} /> : null;
+  if (!episodePicker && !items.length) return null;
+  return <WatchSidebarScroll episodes={episodePicker}>
+    {items.length > 0 && <RecommendationList items={items} />}
+  </WatchSidebarScroll>;
 }

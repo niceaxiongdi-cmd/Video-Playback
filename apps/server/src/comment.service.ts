@@ -2,11 +2,12 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { Prisma } from '@platform/database';
 import type { Account, VideoCommentPage, VideoComment } from '@platform/shared';
 import { builtInVideoIds } from '@platform/shared/built-in-video-ids.js';
+import { openFilms } from '@platform/shared/open-films.js';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
 
 const publicVideo = { status: 'PUBLISHED', deletedAt: null } as const;
-const sampleIds = new Set(Object.values(builtInVideoIds));
+const catalogIds = new Set([...Object.values(builtInVideoIds), ...openFilms.map(({ id }) => id)]);
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const newest = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.CommentOrderByWithRelationInput[];
 const selection = {
@@ -37,7 +38,7 @@ export class CommentService {
     const threadKey = videoId ?? id;
     const exists = videoId
       ? await db.video.findFirst({ where: { id: videoId, ...publicVideo }, select: { id: true } })
-      : sampleIds.has(id);
+      : catalogIds.has(id);
     if (!exists) throw new NotFoundException('视频未找到。');
 
     if (parent && !await db.comment.findFirst({

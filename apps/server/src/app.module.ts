@@ -16,9 +16,11 @@ import { CinemaService } from './cinema.service.js';
 import { VideoRenditionsService } from './video-renditions.service.js';
 import { AdminUsersController, UsersController } from './users.controller.js';
 import { UsersService } from './users.service.js';
+import { FavoriteFoldersController } from './favorite-folders.controller.js';
+import { FavoriteFoldersService } from './favorite-folders.service.js';
 
 @Module({
-  controllers: [HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController, UsersController, AdminUsersController, MessagesController, CinemaController],
-  providers: [InfrastructureService, AuthService, AuthCodeService, VideoService, VideoRenditionsService, CommentService, UsersService, MessagesService, MessageSocket, CinemaService],
+  controllers: [HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController, UsersController, AdminUsersController, MessagesController, CinemaController, FavoriteFoldersController],
+  providers: [InfrastructureService, AuthService, AuthCodeService, VideoService, VideoRenditionsService, CommentService, UsersService, MessagesService, MessageSocket, CinemaService, FavoriteFoldersService],
 })
 export class AppModule {}
