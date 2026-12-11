@@ -3,7 +3,7 @@
 import type { VideoCommentPage, VideoComment } from '@platform/shared';
 import { Send } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { mascotArtwork } from '@/lib/catalog';
@@ -37,6 +37,7 @@ function CommentThread({ videoId, parentId, onReply, onCount }: { videoId: strin
   const [feedback, setFeedback] = useState('');
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
   const path = `/videos/${videoId}/comments`;
 
   useEffect(() => {
@@ -53,6 +54,21 @@ function CommentThread({ videoId, parentId, onReply, onCount }: { videoId: strin
     });
     return () => controller.abort();
   }, [path, parentId, page, reload, onCount]);
+
+  useEffect(() => {
+    const field = box.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+  }, [text]);
+
+  function sendOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter 提交，Shift+Enter 换行；输入法候选确认时（isComposing / keyCode 229）不拦截。
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    event.preventDefault();
+    if (busy || event.repeat) return;
+    event.currentTarget.form?.requestSubmit();
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,7 +89,7 @@ function CommentThread({ videoId, parentId, onReply, onCount }: { videoId: strin
     {user ? <form className="comment-form" onSubmit={submit}>
       <img className="comment-avatar" src={mascotArtwork} alt="" width={38} height={38} />
       <label htmlFor={inputId} className="sr-only">{parentId ? '回复内容' : '评论内容'}</label>
-      <textarea id={inputId} value={text} onChange={(event) => setText(event.target.value)} maxLength={300} rows={1} placeholder={parentId ? '写下你的回复…' : '分享你的观看感受…'} />
+      <textarea ref={box} id={inputId} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={sendOnEnter} maxLength={300} rows={1} aria-keyshortcuts="Enter" placeholder={parentId ? '写下你的回复…' : '分享你的观看感受…'} />
       <button className="button button-primary" type="submit" disabled={busy || !text.trim()}><Send size={15} />{busy ? '发送中…' : '发送'}</button>
     </form> : !loading && !parentId && <p className="comment-empty"><Link className="text-link" href="/login">登录</Link>后发表评论或回复。</p>}
     {feedback && <p role="alert" className="form-status">{feedback}</p>}
