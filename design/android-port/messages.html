@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="app 412x915">
+<title>消息 · SoraPlay Android</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .appbar h1 { margin-right: auto; }
+
+  .push {
+    display: flex; gap: 11px;
+    margin: 6px var(--gutter) 0;
+    padding: 12px;
+    border-radius: 18px;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-lg);
+  }
+  .push-icon {
+    width: 36px; height: 36px; flex: none;
+    border-radius: 11px;
+    display: grid; place-items: center;
+    background: linear-gradient(145deg, #f890bd, #c94f86);
+    box-shadow: 0 4px 10px #c1427140;
+    position: relative;
+  }
+  .push-icon::before { content: ""; width: 16px; height: 11px; border-radius: 3px; background: #fff; }
+  .push-icon::after { content: ""; position: absolute; left: 16px; top: 13px; border-left: 6px solid #e2679a; border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
+  .push-body { min-width: 0; flex: 1; }
+  .push-head { display: flex; align-items: center; gap: 6px; }
+  .push-head strong { font-size: 12px; font-weight: 780; letter-spacing: .02em; }
+  .push-head span { margin-left: auto; font-size: 10px; color: var(--color-muted); }
+  .push-body p { margin: 3px 0 0; font-size: var(--text-xs); line-height: 1.45; }
+  .push-body em { display: block; margin-top: 2px; font-style: normal; font-size: 10px; color: var(--color-muted); }
+  .push-actions { display: flex; gap: 18px; margin-top: 8px; font-size: 11px; font-weight: 720; color: var(--color-primary-strong); }
+
+  .cinema {
+    margin: 12px var(--gutter) 0;
+    padding: 13px 14px;
+    border-radius: var(--radius-lg);
+    color: #fff;
+    background: linear-gradient(128deg, #b84a7d 0%, #8a3f86 58%, #5c3a86 100%);
+    box-shadow: 0 12px 26px -10px #7a356947;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .cinema .txt { flex: 1; min-width: 0; }
+  .cinema .txt strong { display: block; font-size: var(--text-sm); font-weight: 760; }
+  .cinema .txt span { display: block; margin-top: 2px; font-size: 11px; color: #ffffffcc; }
+  .cinema a {
+    flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; min-width: 64px;
+    border-radius: var(--radius-full);
+    font-size: 12px; font-weight: 720; color: #6a2f56;
+    background: #fff;
+  }
+
+  .sessions { margin: 14px var(--gutter) 0; padding: 4px 0; overflow: hidden; }
+  .sessions .row { gap: 11px; padding: 11px var(--space-3); min-height: 66px; }
+  .sessions .avatar { width: 42px; height: 42px; }
+  .sessions .row-title { font-size: var(--text-sm); font-weight: 700; }
+  .sessions .row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sessions .meta { flex: none; display: grid; justify-items: end; gap: 5px; }
+  .sessions .meta time { font-size: 10px; color: var(--color-muted); }
+  .unread {
+    min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: var(--radius-full);
+    display: grid; place-items: center;
+    font-size: 10px; font-weight: 750; color: #fff;
+    background: #c22b45;
+  }
+  .sessions h2 { margin: 0; padding: 6px var(--space-3) 3px; font-size: 11px; font-weight: 700; color: var(--color-muted); letter-spacing: .06em; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar"></div>
+
+  <header class="appbar">
+    <h1>消息</h1>
+    <a class="icon-btn" href="messages.html" aria-label="搜索会话"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-search-outline"></use></svg></a>
+  </header>
+
+  <div class="segmented">
+    <a href="messages.html" aria-current="page">私信</a>
+    <a href="messages.html">通知</a>
+    <a href="messages.html">评论</a>
+  </div>
+
+  <div class="scroll">
+    <div class="push" role="status">
+      <span class="push-icon" aria-hidden="true"></span>
+      <div class="push-body">
+        <div class="push-head"><strong>SoraPlay</strong><span>现在</span></div>
+        <p>Nemo7 回复了你的评论：「火种亮起来那一下…」</p>
+        <em>《春（Spring）》· 由系统推送送达</em>
+        <div class="push-actions"><span>回复</span><span>标记已读</span></div>
+      </div>
+    </div>
+
+    <div class="cinema">
+      <div class="txt"><strong>Blender Studio 邀请你进影院</strong><span>《春（Spring）》· 同步播放 · 语音聊天</span></div>
+      <a href="watch.html">进入</a>
+    </div>
+
+    <div class="panel sessions">
+      <h2>最近会话</h2>
+      <a class="row" href="watch.html">
+        <span class="avatar" aria-hidden="true">N</span>
+        <span class="row-main">
+          <span class="row-title">Nemo7</span>
+          <span class="row-sub">火种亮起来那一下，画面一下就活过来了。</span>
+        </span>
+        <span class="meta"><time>14:32</time><span class="unread">2</span></span>
+      </a>
+      <a class="row" href="watch.html">
+        <span class="avatar" aria-hidden="true" style="background:linear-gradient(140deg,#f3c07b,#d98b4a)">B</span>
+        <span class="row-main">
+          <span class="row-title">Blender Studio</span>
+          <span class="row-sub">新短片已经上线，来看看吧。</span>
+        </span>
+        <span class="meta"><time>11:08</time></span>
+      </a>
+      <a class="row" href="watch.html">
+        <span class="avatar" aria-hidden="true" style="background:linear-gradient(145deg,#8ba6d6,#5f6fa8)">审</span>
+        <span class="row-main">
+          <span class="row-title">审核通知</span>
+          <span class="row-sub">你上传的《海边的一天》已通过审核。</span>
+        </span>
+        <span class="meta"><time>昨天</time></span>
+      </a>
+      <a class="row" href="watch.html">
+        <span class="avatar" aria-hidden="true" style="background:linear-gradient(140deg,#9fd7c3,#4f9c86)">林</span>
+        <span class="row-main">
+          <span class="row-title">林声</span>
+          <span class="row-sub">下次影院约个科幻专场？</span>
+        </span>
+        <span class="meta"><time>周三</time></span>
+      </a>
+    </div>
+  </div>
+
+  <c-app-tab active="messages"></c-app-tab>
+</div>
+</body>
+</html>

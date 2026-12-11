@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="app 412x915">
+<title>首页 · SoraPlay Android</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .appbar .brand { margin-right: auto; }
+  .appbar .icon-btn + .icon-btn { margin-left: 2px; }
+  .bell-dot {
+    position: absolute; top: 9px; right: 10px;
+    width: 7px; height: 7px; border-radius: var(--radius-full);
+    background: #e2455f; box-shadow: 0 0 0 2px #fff;
+  }
+  .icon-btn[data-badge] { position: relative; }
+
+  .hero {
+    position: relative;
+    display: block;
+    margin: 12px var(--gutter) 0;
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    background: var(--color-scrim);
+    box-shadow: var(--shadow-md);
+  }
+  .hero img { width: 100%; height: 100%; object-fit: cover; }
+  .hero::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: linear-gradient(178deg, #17152600 34%, #171526d9 88%);
+  }
+  .hero-tag {
+    position: absolute; z-index: 2; top: 12px; left: 12px;
+    padding: 4px 9px; border-radius: var(--radius-full);
+    font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    color: #fff; background: #1715268c;
+    backdrop-filter: blur(6px);
+  }
+  .hero-body { position: absolute; z-index: 2; left: 14px; right: 14px; bottom: 13px; color: #fff; }
+  .hero-body h2 { margin: 0; font-size: var(--text-xl); font-weight: 820; letter-spacing: -.01em; }
+  .hero-body p { margin: 3px 0 0; font-size: var(--text-xs); color: #ffffffc4; }
+  .hero-play {
+    position: absolute; z-index: 2; right: 14px; bottom: 14px;
+    width: 44px; height: 44px; border-radius: var(--radius-full);
+    display: grid; place-items: center;
+    color: var(--color-primary-strong); background: #ffffffee;
+    box-shadow: 0 6px 16px #1715264d;
+  }
+  .hero-play .icon { width: 20px; height: 20px; margin-left: 2px; fill: currentColor; }
+
+  .rail { display: flex; gap: 11px; padding: 0 var(--gutter); overflow: hidden; }
+  .rail a { display: block; flex: none; width: 184px; }
+  .rail .cover { display: block; position: relative; border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-2); aspect-ratio: 16 / 9; }
+  .rail .cover img { width: 100%; height: 100%; object-fit: cover; }
+  .rail .cover span {
+    position: absolute; right: 6px; bottom: 6px;
+    padding: 2px 6px; border-radius: 6px;
+    font-size: 10px; font-weight: 650; color: #fff; background: #171526b8;
+  }
+  .rail .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #ffffff2e; }
+  .rail .bar i { display: block; height: 100%; background: var(--color-primary); }
+  .rail h3 { margin: 7px 0 0; font-size: var(--text-sm); font-weight: 720; line-height: 1.35; }
+  .rail p { margin: 2px 0 0; font-size: var(--text-xs); color: var(--color-muted); }
+
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding: 0 var(--gutter); }
+  .grid a { display: block; min-width: 0; }
+  .grid .cover { display: block; position: relative; border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-2); aspect-ratio: 16 / 9; }
+  .grid .cover img { width: 100%; height: 100%; object-fit: cover; }
+  .grid .cover span {
+    position: absolute; right: 6px; bottom: 6px;
+    padding: 2px 6px; border-radius: 6px;
+    font-size: 10px; font-weight: 650; color: #fff; background: #171526b8;
+  }
+  .grid h3 { margin: 6px 0 0; font-size: var(--text-sm); font-weight: 700; line-height: 1.35; }
+  .grid p { margin: 1px 0 0; font-size: var(--text-xs); color: var(--color-muted); }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar"></div>
+
+  <header class="appbar">
+    <span class="brand"><i class="brand-mark" aria-hidden="true"></i>SoraPlay</span>
+    <a class="icon-btn" href="home.html" aria-label="搜索"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-search-outline"></use></svg></a>
+    <a class="icon-btn" data-badge href="messages.html" aria-label="通知">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-bell-outline"></use></svg>
+      <span class="bell-dot"></span>
+    </a>
+  </header>
+
+  <div class="scroll">
+    <div class="chips">
+      <a class="chip" href="home.html" aria-current="page">全部</a>
+      <a class="chip" href="home.html">动画</a>
+      <a class="chip" href="home.html">科技</a>
+      <a class="chip" href="home.html">生活</a>
+      <a class="chip" href="home.html">影视</a>
+    </div>
+
+    <a class="hero" href="watch.html">
+      <img src="assets/ai-photo-scenery-01.jpg" alt="晨雾中的山谷，一位主角站在岩崖上">
+      <span class="hero-tag">编辑精选</span>
+      <div class="hero-body">
+        <h2>春（Spring）</h2>
+        <p>Blender Foundation · 7:44 · 全片免费</p>
+      </div>
+      <span class="hero-play" aria-hidden="true"><svg class="icon"><use href="icons.svg#ic-tabler-player-play-outline"></use></svg></span>
+    </a>
+
+    <div class="section-head"><h2>继续观看</h2><a href="home.html">全部</a></div>
+    <div class="rail">
+      <a href="watch.html">
+        <span class="cover">
+          <img src="assets/ai-photo-scenery-02.jpg" alt="蓝调时刻的城市天际线">
+          <span>04:23</span>
+          <span class="bar"><i style="width:62%"></i></span>
+        </span>
+        <h3>充能（Charge）</h3>
+        <p>已看 2:45 / 4:23</p>
+      </a>
+      <a href="watch.html">
+        <span class="cover">
+          <img src="assets/ai-photo-drink-04.jpg" alt="木桌上的手冲壶与咖啡豆">
+          <span>03:05</span>
+          <span class="bar"><i style="width:18%"></i></span>
+        </span>
+        <h3>咖啡快跑（Coffee Run）</h3>
+        <p>已看 0:34 / 3:05</p>
+      </a>
+    </div>
+
+    <div class="section-head"><h2>为你推荐</h2><a href="home.html">更多</a></div>
+    <div class="grid">
+      <a href="watch.html">
+        <span class="cover"><img src="assets/ai-photo-fitness-05.jpg" alt="一排哑铃，浅景深"><span>02:26</span></span>
+        <h3>卡米南德斯（Caminandes）</h3>
+        <p>Blender Studio</p>
+      </a>
+      <a href="watch.html">
+        <span class="cover"><img src="assets/ai-photo-scenery-01.jpg" alt="晨雾中的山与村庄"><span>07:44</span></span>
+        <h3>春（Spring）</h3>
+        <p>Blender Foundation</p>
+      </a>
+    </div>
+  </div>
+
+  <c-app-tab active="home"></c-app-tab>
+</div>
+</body>
+</html>

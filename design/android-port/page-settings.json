@@ -1,0 +1,14 @@
+{
+  "screens": {
+    "home.html": {
+      "original": {
+        "kind": "app",
+        "size": "412x915"
+      }
+    }
+  },
+  "devices": [
+    "412x915"
+  ],
+  "format": "dsh-design-studio/page-settings@1"
+}

@@ -1,5 +1,5 @@
 .sidebar { display: flex; flex-direction: column; gap: 20px; min-width: 0; max-height: var(--watch-sidebar-height, 65vh); }
-.recommendationSection { display: flex; flex-direction: column; min-height: 0; }
+.recommendationSection { display: flex; flex-direction: column; min-height: 0; padding: 10px 11px 9px; border: 1px solid var(--line); border-radius: 12px; }
 .scroller { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none; }
 .scroller::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .scroller::-webkit-scrollbar-track, .scroller::-webkit-scrollbar-thumb { background: transparent; }

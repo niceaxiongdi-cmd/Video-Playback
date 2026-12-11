@@ -1,0 +1,70 @@
+/* SoraPlay Android 端设计变量：与 web 品牌变量一一对应（apps/web/src/app/globals.css） */
+:root {
+  /* 颜色 */
+  --color-bg: #f8f7fc;
+  --color-surface: #ffffff;
+  --color-surface-2: #f4f3fa;
+  --color-text: #212039;
+  --color-muted: #68677e;
+  --color-line: #eeebf5;
+  --color-line-subtle: #211f3a10;
+  --color-primary: #ec6da1;
+  --color-primary-ink: #ffffff;
+  --color-primary-strong: #a93568;
+  --color-primary-soft: #fff0f7;
+  --color-blue: #2375b7;
+  --color-blue-soft: #eef7ff;
+  --color-scrim: #171526;
+  --color-success: #2f7d5a;
+  --color-warning: #b06a15;
+
+  /* 字体 */
+  --font-sans: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+
+  /* 字号阶梯 */
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 19px;
+  --text-xl: 23px;
+  --text-2xl: 30px;
+  --text-3xl: 38px;
+
+  /* 间距 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 28px;
+  --space-7: 40px;
+  --space-8: 56px;
+
+  /* 圆角 */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-full: 999px;
+
+  /* 阴影 */
+  --shadow-sm: 0 1px 2px #211f3a0a, 0 2px 6px #4532630a;
+  --shadow-md: 0 4px 14px #211f3a12, 0 10px 26px #45326310;
+  --shadow-lg: 0 8px 18px #211f3a14, 0 24px 48px -14px #37224d2e;
+  --highlight: inset 0 1px 0 #ffffff88;
+
+  /* 动效 */
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-sheet: 320ms;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --ease-sheet: cubic-bezier(.32, .72, 0, 1);
+
+  /* Android 安全区 */
+  --status-bar: 54px;
+  --nav-bar: 34px;
+  --appbar-h: 56px;
+  --tabbar-h: 58px;
+  --gutter: 16px;
+}

@@ -1,0 +1,77 @@
+<nav class="tabbar" data-active="{{active | home}}" aria-label="主导航">
+  <a class="tab" data-tab="home" href="home.html">
+    <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-home-outline"></use></svg><span>首页</span>
+  </a>
+  <a class="tab" data-tab="discover" href="home.html">
+    <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-compass-outline"></use></svg><span>发现</span>
+  </a>
+  <a class="tab tab-post" href="home.html" aria-label="上传作品">
+    <span class="post-btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg></span>
+  </a>
+  <a class="tab" data-tab="messages" href="messages.html">
+    <span class="tab-dot"></span>
+    <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-message-outline"></use></svg><span>消息</span>
+  </a>
+  <a class="tab" data-tab="me" href="me.html">
+    <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-user-outline"></use></svg><span>我的</span>
+  </a>
+</nav>
+<style>
+  .tabbar {
+    position: relative;
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: start;
+    height: calc(var(--tabbar-h) + var(--nav-bar));
+    padding-bottom: var(--nav-bar);
+    background: #fffffff2;
+    border-top: 1px solid var(--color-line);
+    backdrop-filter: blur(14px);
+  }
+  .tabbar .tab {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 3px;
+    min-height: 48px;
+    padding-top: 9px;
+    font-size: 10px;
+    font-weight: 620;
+    color: #7b7889;
+  }
+  .tabbar .tab .icon { width: 23px; height: 23px; }
+  .tabbar[data-active="home"] .tab[data-tab="home"],
+  .tabbar[data-active="discover"] .tab[data-tab="discover"],
+  .tabbar[data-active="messages"] .tab[data-tab="messages"],
+  .tabbar[data-active="me"] .tab[data-tab="me"] { color: var(--color-primary-strong); }
+  .tabbar[data-active="home"] .tab[data-tab="home"] .icon,
+  .tabbar[data-active="discover"] .tab[data-tab="discover"] .icon,
+  .tabbar[data-active="messages"] .tab[data-tab="messages"] .icon,
+  .tabbar[data-active="me"] .tab[data-tab="me"] .icon { stroke-width: 2.4; }
+  .tabbar .tab-dot {
+    position: absolute;
+    top: 8px;
+    left: calc(50% + 6px);
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-full);
+    background: #cc2f49;
+    box-shadow: 0 0 0 2px #fff;
+  }
+  .tabbar[data-active="messages"] .tab-dot { display: none; }
+  .tabbar .tab-post { padding-top: 0; min-height: 54px; }
+  .tabbar .post-btn {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    margin-top: -20px;
+    border-radius: var(--radius-full);
+    color: #fff;
+    background: linear-gradient(140deg, #f78cb8, #d9497f);
+    box-shadow: 0 8px 18px #c0417047, inset 0 1px 0 #ffffff66;
+  }
+  .tabbar .post-btn .icon { width: 26px; height: 26px; stroke-width: 2.6; }
+</style>

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="app 412x915">
+<title>播放页 · SoraPlay Android</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  .player {
+    position: relative;
+    flex: none;
+    background: var(--color-scrim);
+    padding-top: var(--status-bar);
+  }
+  .player-stage { position: relative; aspect-ratio: 16 / 9; }
+  .player-stage img { width: 100%; height: 100%; object-fit: cover; opacity: .92; }
+  .player-stage::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, #1715266b 0%, #1715260f 32%, #1715268c 100%);
+  }
+  .player-back {
+    position: absolute; top: calc(var(--status-bar) + 6px); left: var(--gutter);
+    z-index: 3;
+    width: 44px; height: 44px; border-radius: var(--radius-full);
+    display: grid; place-items: center;
+    color: #fff; background: #17152659;
+    backdrop-filter: blur(8px);
+  }
+  .player-badge {
+    position: absolute; top: calc(var(--status-bar) + 12px); right: var(--gutter);
+    z-index: 3;
+    padding: 5px 11px; border-radius: var(--radius-full);
+    font-size: 10px; font-weight: 650; color: #fff;
+    background: #17152659; backdrop-filter: blur(8px);
+  }
+  .player-center {
+    position: absolute; z-index: 3;
+    left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 58px; height: 58px; border-radius: var(--radius-full);
+    display: grid; place-items: center;
+    color: #fff; background: #ffffffe0;
+    box-shadow: 0 10px 24px #17152666;
+  }
+  .player-center .icon { width: 24px; height: 24px; margin-left: 3px; color: var(--color-scrim); fill: currentColor; }
+  .player-bar { position: relative; z-index: 3; padding: 0 var(--gutter) 12px; margin-top: -16px; }
+  .player-bar .track { height: 4px; border-radius: var(--radius-full); background: #ffffff3d; }
+  .player-bar .track i { display: block; width: 18%; height: 100%; border-radius: inherit; background: var(--color-primary); box-shadow: 0 0 0 3px #ec6da133; }
+  .player-bar .times { display: flex; justify-content: space-between; margin-top: 7px; font-size: 10px; color: #ffffffc4; font-variant-numeric: tabular-nums; }
+
+  .title-block { padding: 14px var(--gutter) 0; }
+  .title-block h1 { margin: 0; font-size: var(--text-2xl); font-weight: 830; letter-spacing: -.02em; }
+  .title-block .source { margin: 6px 0 0; font-size: var(--text-xs); color: var(--color-muted); }
+  .title-block .source b { color: var(--color-text); font-weight: 700; }
+
+  .actions { display: flex; gap: 8px; padding: 14px var(--gutter) 0; }
+  .action {
+    flex: 1;
+    display: grid; justify-items: center; gap: 3px;
+    min-height: 54px;
+    padding: 8px 0 7px;
+    border-radius: var(--radius-md);
+    font-size: 10px; font-weight: 640;
+    color: var(--color-muted);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sm);
+  }
+  .action .icon { width: 20px; height: 20px; }
+  .action[data-on="true"] { color: var(--color-primary-strong); background: var(--color-primary-soft); box-shadow: none; }
+  .action[data-on="true"] .icon { fill: #f7b6d0; }
+
+  .creator { display: flex; align-items: center; gap: 10px; padding: 14px var(--gutter) 0; }
+  .creator .avatar { width: 38px; height: 38px; }
+  .creator .who { flex: 1; min-width: 0; }
+  .creator .who strong { display: block; font-size: var(--text-sm); font-weight: 750; }
+  .creator .who span { font-size: var(--text-xs); color: var(--color-muted); }
+  .follow {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 78px; min-height: 44px;
+    border-radius: var(--radius-full);
+    font-size: var(--text-sm); font-weight: 720;
+    color: var(--color-primary-strong); background: var(--color-primary-soft);
+  }
+
+  .comments { margin: 16px 0 0; border-top: 1px solid var(--color-line); padding-top: 12px; }
+  .comments h2 { margin: 0; padding: 0 var(--gutter); font-size: var(--text-md); font-weight: 780; }
+  .comments h2 span { color: var(--color-muted); font-weight: 620; }
+  .comment { display: flex; gap: 9px; padding: 10px var(--gutter) 0; }
+  .comment .avatar { width: 32px; height: 32px; font-size: 11px; }
+  .comment .body { min-width: 0; flex: 1; }
+  .comment .body strong { font-size: 12px; font-weight: 720; }
+  .comment .body time { margin-left: 6px; font-size: 10px; color: var(--color-muted); }
+  .comment .body p { margin: 3px 0 0; font-size: var(--text-sm); line-height: 1.5; }
+  .comments .all {
+    display: flex; align-items: center;
+    min-height: 44px;
+    margin-top: 2px;
+    padding: 0 var(--gutter);
+    font-size: var(--text-sm);
+    color: var(--color-muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .composer {
+    position: relative;
+    display: flex; align-items: center; gap: 9px;
+    margin: 10px var(--gutter) 26px;
+    padding: 5px 5px 5px 13px;
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    box-shadow: var(--shadow-sm);
+  }
+  .composer .placeholder { flex: 1; font-size: var(--text-sm); color: var(--color-muted); }
+  .composer .send {
+    width: 38px; height: 38px; flex: none; border-radius: var(--radius-full);
+    display: grid; place-items: center;
+    color: #fff; background: var(--color-primary-strong);
+  }
+  .composer .hint { position: absolute; right: 6px; bottom: -18px; font-size: 10px; color: var(--color-muted); }
+
+  .more { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+  .more h2 { margin: 0; padding: 0 var(--gutter) 10px; font-size: var(--text-md); font-weight: 780; }
+  .more .rail { display: flex; gap: 11px; padding: 0 var(--gutter); }
+  .more .rail a { display: block; flex: none; width: 168px; }
+  .more .cover { display: block; position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-2); }
+  .more .cover img { width: 100%; height: 100%; object-fit: cover; }
+  .more .cover span {
+    position: absolute; right: 6px; bottom: 6px;
+    padding: 2px 6px; border-radius: 6px;
+    font-size: 10px; font-weight: 650; color: #fff; background: #171526b8;
+  }
+  .more h3 { margin: 6px 0 0; font-size: var(--text-sm); font-weight: 720; line-height: 1.35; }
+  .more p { margin: 1px 0 0; font-size: var(--text-xs); color: var(--color-muted); }
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="player">
+    <div class="player-stage">
+      <img src="assets/ai-photo-scenery-01.jpg" alt="山谷中一位主角举着火种站在岩崖上">
+      <a class="player-back" href="home.html" aria-label="返回首页"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-left-outline"></use></svg></a>
+      <span class="player-badge">1080p · 全屏</span>
+      <span class="player-center" aria-hidden="true"><svg class="icon"><use href="icons.svg#ic-tabler-player-play-outline"></use></svg></span>
+    </div>
+    <div class="player-bar">
+      <div class="track"><i></i></div>
+      <div class="times"><span>1:11</span><span>7:44</span></div>
+    </div>
+  </div>
+
+  <div class="scroll">
+    <div class="title-block">
+      <h1>春（Spring）</h1>
+      <p class="source"><b>Blender Foundation</b> · 导演 Andy Goralczyk · CC BY 4.0</p>
+    </div>
+
+    <div class="actions">
+      <a class="action" data-on="true" href="watch.html">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-heart-outline"></use></svg>点赞 128
+      </a>
+      <a class="action" href="watch.html">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-bookmark-outline"></use></svg>收藏 42
+      </a>
+      <a class="action" href="watch.html">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-message-outline"></use></svg>评论 12
+      </a>
+      <a class="action" href="watch.html">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-share-outline"></use></svg>分享
+      </a>
+    </div>
+
+    <div class="creator">
+      <span class="avatar" aria-hidden="true">B</span>
+      <span class="who"><strong>Blender Foundation</strong><span>动画 · 开放影片</span></span>
+      <a class="follow" href="watch.html">已关注</a>
+    </div>
+
+    <section class="comments">
+      <h2>评论 <span>（12）</span></h2>
+      <a class="all" href="watch.html">Nemo7：火种亮起来那一下，画面一下就活过来了。</a>
+    </section>
+
+    <section class="more">
+      <h2>接着看</h2>
+      <div class="rail">
+        <a href="watch.html">
+          <span class="cover"><img src="assets/ai-photo-drink-04.jpg" alt="木桌上的手冲壶与咖啡豆"><span>03:05</span></span>
+          <h3>咖啡快跑（Coffee Run）</h3>
+        </a>
+        <a href="watch.html">
+          <span class="cover"><img src="assets/ai-photo-scenery-02.jpg" alt="蓝调时刻的城市天际线"><span>04:23</span></span>
+          <h3>充能（Charge）</h3>
+        </a>
+      </div>
+    </section>
+  </div>
+
+  <div class="composer">
+    <span class="placeholder">分享你的观看感受…</span>
+    <span class="send" aria-hidden="true"><svg class="icon" style="width:18px;height:18px"><use href="icons.svg#ic-tabler-send-outline"></use></svg></span>
+    <span class="hint">Enter 发送 · Shift+Enter 换行</span>
+  </div>
+  <div class="navbar-pad"></div>
+</div>
+</body>
+</html>
