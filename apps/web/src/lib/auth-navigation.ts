@@ -7,7 +7,7 @@ export function isAuthPage(path: string) {
 }
 
 export function needsAccount(path: string) {
-  return /^\/(?:profile|upload|admin|messages)(?:\/|$)/.test(path);
+  return /^\/(?:profile|upload|admin|messages|cinema)(?:\/|$)/.test(path);
 }
 
 export function returnPath(value: unknown) {

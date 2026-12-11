@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { SortDirection, VideoSearchFilters, VideoSort } from '@platform/shared';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
-import { UserSearchResults } from '@/components/social';
+import { ExactUserResult, UserSearchResults } from '@/components/social';
 import { SearchInput } from '@/components/search-input';
 import { searchVideos, videoCategories, type Video } from '@/lib/catalog';
 import { getPublicSearch } from '@/lib/server-catalog';
@@ -123,6 +123,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         </nav>
         <SearchFilters key={tab.id} groups={groups} href={searchHref(query, tab.id)} />
       </div>
+      {tab.id === 'all' && query && page === 1 && <ExactUserResult key={query} query={query} />}
       {videoTab ? <VideoSearchResults query={query} tab={tab.id} label={tab.label} category={category} filters={filters} page={page} />
         : tab.id === 'users' && query ? <UserSearchResults key={`${query}:${match ?? ''}`} query={query} match={match} />
           : <p className="empty-state">{tab.id === 'users' ? '输入昵称或 UID 搜索用户。' : `没有找到匹配的${tab.label}。`}</p>}

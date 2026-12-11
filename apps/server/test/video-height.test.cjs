@@ -30,7 +30,7 @@ test('reads MP4 track height after a media atom for both track-header versions',
 });
 
 test('reads WebM track height and cannot approve missing dimensions', async () => {
-  const file = readFileSync(resolve(__dirname, '../../web/public/media/polar-night-1080p.webm'));
+  const file = readFileSync(resolve(__dirname, '../../web/public/media/sora-spring-1080p.webm'));
   assert.equal(await height('video/webm', file), 1080);
   assert.equal(await height('video/webm', file.subarray(0, 32)), undefined);
   assert.equal(await height('video/mp4', atom('mdat', Buffer.alloc(40))), undefined);

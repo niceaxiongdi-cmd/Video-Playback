@@ -1,6 +1,6 @@
 import type { VideoEpisode } from '@platform/shared';
 import Link from 'next/link';
-import { creatorHref, type Video, type WatchRecommendations } from '@/lib/catalog';
+import { creatorHref, formatVideoDate, type Video, type WatchRecommendations } from '@/lib/catalog';
 import { EpisodeList } from './episode-list';
 import { VideoArtwork } from './video-artwork';
 import styles from './watch-sidebar.module.css';
@@ -17,7 +17,7 @@ function RecommendationList({ items }: { items: Video[] }) {
       <div className={styles.details}>
         <Link className={styles.videoLink} href={`/watch/${item.id}`} prefetch={false}>{item.title}</Link>
         <p className={styles.description} title={item.description || undefined}>{item.description || '暂无简介'}</p>
-        {item.publishedAt ? <time dateTime={item.publishedAt}>{dateFormat.format(new Date(item.publishedAt))}</time> : <span>发布日期未标注</span>}
+        {item.publishedAt ? <time dateTime={item.publishedAt}>{formatVideoDate(item.publishedAt, dateFormat)}</time> : <span>发布日期未标注</span>}
         <Link className={styles.creatorLink} href={creatorHref(item)} prefetch={false}>{item.creator}</Link>
       </div>
     </li>)}

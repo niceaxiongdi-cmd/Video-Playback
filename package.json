@@ -8,6 +8,8 @@
     "dev": "node scripts/dev.mjs",
     "dev:web": "node scripts/dev.mjs web",
     "dev:server": "npm run build -w @platform/database && npm run dev -w @platform/server",
+    "public:host": "node scripts/public-host.mjs",
+    "import:open-films": "node scripts/import-open-films.mjs",
     "build": "npm run build -w @platform/database && npm run build -w @platform/server && npm run build -w @platform/web",
     "typecheck": "npm run build -w @platform/database && npm run typecheck -w @platform/server && npm run typecheck -w @platform/web",
     "test:auth-email": "npm run build -w @platform/database && npm run build -w @platform/server && node --test apps/server/test/auth-email.test.cjs",

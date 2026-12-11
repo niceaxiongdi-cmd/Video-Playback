@@ -24,3 +24,5 @@
 .fadedComment span { height: 12px; border-radius: 8px; background: var(--line); }
 .fadedComment span:nth-child(2) { width: 66%; }
 .commentPrompt { display: grid; gap: 7px; justify-items: center; color: var(--muted); padding: 10px; }
+.recentHeading { margin: 12px 0 8px; }
+.recentVideos { display: grid; grid-auto-flow: column; grid-auto-columns: max(145px, calc((100% - 48px) / 5)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }

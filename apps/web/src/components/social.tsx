@@ -1,6 +1,6 @@
 'use client';
 
-import type { Account, ConnectionPage, PageResult, PublicUser } from '@platform/shared';
+import type { Account, ConnectionPage, PageResult, PublicUser, VideoRecord } from '@platform/shared';
 import { ArrowLeft, Check, MessageCircle, UserPlus } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -9,7 +9,9 @@ import { useAccount } from '@/lib/account';
 import { accountStatusText } from '@/lib/account-status';
 import { api } from '@/lib/api';
 import { authPage } from '@/lib/auth-navigation';
+import { catalogVideo } from '@/lib/catalog';
 import { AccountAvatar } from './account-avatar';
+import { VideoCard } from './video-card';
 import avatarStyles from './account-avatar.module.css';
 import styles from './social.module.css';
 
@@ -62,16 +64,17 @@ export function ConnectionStatistics({ profile }: { profile: Pick<PublicUser, 'u
 }
 
 function useUserResource<T>(path: string) {
-  const { user } = useAccount();
+  const { user, loading } = useAccount();
   const [result, setResult] = useState<{ path: string; viewer?: string; value?: T; error?: string }>();
   useEffect(() => {
+    if (loading) return;
     const controller = new AbortController();
     api<T>(path, { signal: controller.signal }).then((value) => {
       if (!controller.signal.aborted) setResult({ path, viewer: user?.id, value });
     }).catch((cause: Error) => { if (!controller.signal.aborted) setResult({ path, viewer: user?.id, error: cause.message }); });
     return () => controller.abort();
-  }, [path, user?.id]);
-  return result?.path === path && result.viewer === user?.id ? result : undefined;
+  }, [path, user?.id, loading]);
+  return !loading && result?.path === path && result.viewer === user?.id ? result : undefined;
 }
 
 function ResultPages({ page, more, navigate }: { page: number; more: boolean; navigate: (page: number) => void }) {
@@ -93,6 +96,22 @@ export function UserSearchResults({ query, match }: { query: string; match?: 'na
     {result?.error ? <p role="alert">{result.error}</p> : !result?.value ? <p role="status">正在搜索用户…</p> : <>
       {result.value.items.length ? <UserRows items={result.value.items} showCounts /> : <p className="muted">未找到匹配的用户。</p>}
       <ResultPages page={page} more={page * result.value.pageSize < result.value.total} navigate={setPage} />
+    </>}
+  </section>;
+}
+
+export function ExactUserResult({ query }: { query: string }) {
+  const params = new URLSearchParams({ q: query });
+  const result = useUserResource<{ match: { user: PublicUser; videos: VideoRecord[] } | null }>(`/users/search/exact?${params}`);
+  if (!result?.value?.match) return null;
+  const { user, videos } = result.value.match;
+  return <section className={`panel ${styles.people}`} aria-label="匹配的用户">
+    <UserRows items={[user]} showCounts />
+    {videos.length > 0 && <>
+      <h2 className={styles.recentHeading}>最近发布</h2>
+      <div className={styles.recentVideos}>
+        {videos.map((video) => <VideoCard key={video.id} video={catalogVideo(video)} />)}
+      </div>
     </>}
   </section>;
 }

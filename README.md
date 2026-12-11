@@ -151,7 +151,7 @@ Docker Desktop 的 `yoho-video` 可在 `.env.yoho` 设置 `WEB_BIND_HOST=<宿主
 | `/profile?tab=favorites\|history\|drafts\|account` | 查看作品、账户资料、本机收藏和观看历史 |
 | `/admin?tab=review\|catalog` | 查看依赖健康状态，管理员可审核并发布作品 |
 
-在 [极夜之上](http://localhost:3000/watch/polar-night) 可播放随项目提供的原创 WebM 动画。[Big Buck Bunny](http://localhost:3000/watch/big-buck-bunny) 和 [Sintel](http://localhost:3000/watch/sintel) 是 Blender Foundation 的开放短片，使用 Google 示例存储提供的在线 MP4。样片封面来源包括 Unsplash 和公开样片。投稿视频的评论和回复保存在 PostgreSQL。内置样片评论、点赞、收藏和观看进度保存在当前浏览器。第一阶段的本机草稿可以从“我的作品”继续编辑，提交时需重新选择原文件。
+在 [春之彼方](http://localhost:3000/watch/spring-beyond) 可播放随项目提供的原创 WebM 动画。[开放影库](http://localhost:3000/?section=open-films#catalog) 使用 Wikimedia Commons 提供的在线片源。投稿视频的评论和回复保存在 PostgreSQL。内置样片评论、点赞、收藏和观看进度保存在当前浏览器。第一阶段的本机草稿可以从“我的作品”继续编辑，提交时需重新选择原文件。
 
 ## 工程结构
 

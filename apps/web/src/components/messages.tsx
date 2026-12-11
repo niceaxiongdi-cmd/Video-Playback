@@ -274,7 +274,8 @@ function ChatThread({ uid, self }: { uid: string; self: string }) {
       {hasMore && <button className={`text-link ${styles.older}`} type="button" disabled={reading} onClick={() => setPage((value) => value + 1)}>加载更早的消息</button>}
       {!thread.length && peer && <p className="muted">还没有聊天记录。</p>}
       {thread.map((msg) => <div key={msg.id} className={styles.bubble} data-own={msg.sender.uid === self}>
-        <time dateTime={msg.createdAt}>{formatter.format(new Date(msg.createdAt))}</time><p>{msg.body}</p>
+        <time dateTime={msg.createdAt}>{formatter.format(new Date(msg.createdAt))}</time>
+        <p>{msg.body}{msg.cinemaPath && <> · <Link className="text-link" href={msg.cinemaPath}>进入影院</Link></>}</p>
       </div>)}
     </div>
     <form className={styles.composer} method="post" onSubmit={submit}>

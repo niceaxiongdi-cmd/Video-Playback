@@ -3,10 +3,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AuthService, requireAppRequest } from './auth.service.js';
 import { MessageSocket } from './message-socket.js';
 import { VideoService, type VideoSearchQuery } from './video.service.js';
+import { VideoRenditionsService } from './video-renditions.service.js';
 
 @Controller('videos')
 export class VideoController {
-  constructor(private readonly auth: AuthService, private readonly videos: VideoService) {}
+  constructor(private readonly auth: AuthService, private readonly videos: VideoService, private readonly renditions: VideoRenditionsService) {}
 
   @Get()
   list(@Query('q') query?: string) { return this.videos.findPublished(query); }
@@ -90,9 +91,13 @@ export class VideoController {
     return this.videos.submit(id, await this.auth.requireAccount(request));
   }
 
+  @Get(':id/qualities')
+  @Header('Cache-Control', 'no-store')
+  qualities(@Param('id', ParseUUIDPipe) id: string) { return this.renditions.qualities(id); }
+
   @Get(':id/media')
-  async media(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('id', ParseUUIDPipe) id: string) {
-    await this.videos.media(id, await this.auth.current(request), request, response);
+  async media(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('id', ParseUUIDPipe) id: string, @Query('quality') quality?: string) {
+    await this.videos.media(id, await this.auth.current(request), request, response, quality);
   }
 
   @Get(':id/poster')

@@ -2,7 +2,7 @@
 
 import * as Dialog from '@radix-ui/react-dialog';
 import { isAdministrator } from '@platform/shared/account-role.js';
-import { ArrowUp, ArrowUpRight, Cloud, LogIn, LogOut, Menu, Play, Search, Settings, Shield, UploadCloud, UserRound, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Cloud, History, LogIn, LogOut, Menu, Play, Search, Settings, Shield, UploadCloud, UserRound, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -135,6 +135,7 @@ function AccountMenu() {
       {user && <p className={styles.name}>{user.displayName}</p>}
       <Link className={styles.item} href="/profile" onClick={() => setOpen(false)}><UserRound size={17} aria-hidden="true" />个人中心</Link>
       <Link className={styles.item} href="/profile?tab=account" onClick={() => setOpen(false)}><Settings size={17} aria-hidden="true" />账户设置</Link>
+      <Link className={styles.item} href="/profile?tab=history" onClick={() => setOpen(false)}><History size={17} aria-hidden="true" />观看历史</Link>
       {isAdministrator(user?.role) && <Link className={styles.item} href="/admin" onClick={() => setOpen(false)}><Shield size={17} aria-hidden="true" />管理后台</Link>}
       {user ? <div className={styles.session}>
         {error && <p className={styles.error} role="alert">{error}</p>}
@@ -147,7 +148,8 @@ function AccountMenu() {
 }
 
 function Frame({ children }: { children: ReactNode }) {
-  const showHeader = usePathname() !== '/login';
+  const pathname = usePathname();
+  const showHeader = !['/login', '/register', '/forgot-password'].includes(pathname);
   return <>
     {showHeader && <header className="topbar">
       <div className="topbar-inner">

@@ -1,15 +1,24 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@platform/database';
-import type { Conversation, DirectMessage, VideoReviewNotice } from '@platform/shared';
+import type { CinemaFriend, Conversation, DirectMessage, VideoReviewNotice } from '@platform/shared';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
 import { chatUser, chatUserSelection, validUid } from './users.service.js';
 
-const select = { id: true, body: true, createdAt: true, sender: { select: chatUserSelection }, recipient: { select: chatUserSelection } } as const;
+const select = { id: true, body: true, cinemaPath: true, createdAt: true, sender: { select: chatUserSelection }, recipient: { select: chatUserSelection } } as const;
 const newest = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.DirectMessageOrderByWithRelationInput[];
+const cinemaInvitationCooldownMs = 15_000;
+
+function invitationWait(last: Date | undefined, now: Date) {
+  return last ? Math.max(0, last.getTime() + cinemaInvitationCooldownMs - now.getTime()) : 0;
+}
 
 function message(row: Prisma.DirectMessageGetPayload<{ select: typeof select }>): DirectMessage {
-  return { id: row.id, body: row.body, createdAt: row.createdAt.toISOString(), sender: chatUser(row.sender), recipient: chatUser(row.recipient) };
+  return { id: row.id, body: row.body, cinemaPath: row.cinemaPath ?? undefined, createdAt: row.createdAt.toISOString(), sender: chatUser(row.sender), recipient: chatUser(row.recipient) };
+}
+
+function mutualFriends(userId: string): Prisma.UserWhereInput {
+  return { status: 'ACTIVE', id: { not: userId }, followers: { some: { followerId: userId } }, following: { some: { targetId: userId } } };
 }
 
 @Injectable()
@@ -120,5 +129,35 @@ export class MessagesService {
     if (recipient.id === senderId) throw new BadRequestException('无法给自己发送消息。');
     const result = await this.db.directMessage.create({ data: { senderId, recipientId: recipient.id, body }, select });
     return { message: message(result), recipientId: recipient.id };
+  }
+
+  async cinemaFriends(userId: string, cinemaPath: string): Promise<CinemaFriend[]> {
+    const friends = await this.db.user.findMany({
+      where: mutualFriends(userId),
+      orderBy: [{ displayName: 'asc' }, { uid: 'asc' }],
+      select: { ...chatUserSelection, receivedMessages: { where: { senderId: userId, cinemaPath },
+        orderBy: newest, select: { createdAt: true }, take: 1 } },
+    });
+    const now = new Date();
+    return friends.map(({ receivedMessages, ...friend }) => ({ ...chatUser(friend), retryAfterMs: invitationWait(receivedMessages[0]?.createdAt, now) }));
+  }
+
+  async inviteToCinema(senderId: string, target: unknown, cinemaPath: string) {
+    const uid = validUid(target);
+    return this.db.$transaction(async (tx) => {
+      const recipient = await tx.user.findFirst({ where: { ...mutualFriends(senderId), uid }, select: { id: true } });
+      if (!recipient) throw new NotFoundException('只能邀请互相关注的好友。');
+      const scope = `${senderId}:${recipient.id}:${cinemaPath}`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${scope}, 0))`;
+      const where = { senderId, recipientId: recipient.id, cinemaPath };
+      const last = await tx.directMessage.findFirst({ where, orderBy: newest, select: { createdAt: true } });
+      const [{ nowMs }] = await tx.$queryRaw<{ nowMs: bigint }[]>`
+        SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "nowMs"`;
+      const now = new Date(Number(nowMs));
+      const retryAfterMs = invitationWait(last?.createdAt, now);
+      if (retryAfterMs > 0) return { retryAfterMs };
+      const sent = await tx.directMessage.create({ data: { ...where, body: '邀请你一起观看视频', createdAt: now }, select });
+      return { message: message(sent), recipientId: recipient.id, retryAfterMs: cinemaInvitationCooldownMs };
+    }, { isolationLevel: 'ReadCommitted' });
   }
 }

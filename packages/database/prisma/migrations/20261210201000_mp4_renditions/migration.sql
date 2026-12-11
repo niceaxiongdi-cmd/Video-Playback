@@ -1,0 +1,1 @@
+ALTER TYPE "VideoFileKind" ADD VALUE 'MP4_VARIANT';

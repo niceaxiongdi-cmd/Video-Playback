@@ -8,7 +8,7 @@ import { rejectedVideoMessage } from '@platform/shared/video-review.js';
 import { AccountAvatar } from '@/components/account-avatar';
 import { AccountSecurity } from '@/components/profile-settings';
 import { VideoCard, VideoGrid } from '@/components/video-card';
-import { animeVideos, catalogVideo, type Video, videoStateLabels, videos } from '@/lib/catalog';
+import { catalogVideo, openFilmVideos, type Video, videoStateLabels, videos } from '@/lib/catalog';
 import { draftLabels, removeHistory, useLibrary } from '@/lib/local-library';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
@@ -68,7 +68,7 @@ function Works({ userId, overview }: { userId?: string; overview: boolean }) {
         <p>{accountLoading || (userId && !works && !error) ? '正在加载作品…' : error || accountError || (userId ? '已发布的作品将显示在这里。' : '登录后可查看和管理你的投稿。')}</p>
         {!accountLoading && <Link className="button button-subtle" href={userId ? '/upload' : '/login'}>{userId ? '上传视频' : '去登录'}</Link>}
       </div>}
-      {!uploaded.length && <><div className="section-heading profile-recommendations"><h2>推荐观看</h2></div><VideoGrid videos={animeVideos.slice(0, 4)} /></>}
+      {!uploaded.length && <><div className="section-heading profile-recommendations"><h2>推荐观看</h2></div><VideoGrid videos={openFilmVideos.slice(0, 4)} /></>}
     </>;
   }
 
@@ -145,17 +145,16 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
             const seconds = Math.floor(progress.position);
             return (
               <div key={video.id} className="history-entry">
-                <VideoCard video={video} />
+                <VideoCard video={video} progress={progress} />
                 <div className="history-actions">
                   <span>{progress.completed ? '已看完' : `观看至 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</span>
                   <button type="button" className="icon-button" aria-label={`移除 ${video.title} 的观看记录`} onClick={() => setFeedback(removeHistory(video.id) ? '已移除观看记录。' : '浏览器无法更新观看记录。')}><X size={15} /></button>
                 </div>
-                {progress.duration && <progress aria-label="观看进度" max={progress.duration} value={progress.completed ? progress.duration : progress.position} />}
               </div>
             );
           })}
         </div>
-      ) : <div className="empty-state"><p>播放样片后，可在这里继续观看。</p><Link className="button button-subtle" href="/watch/polar-night">试播本地样片</Link></div>)}
+      ) : <div className="empty-state"><p>观看过的视频会出现在这里。</p><Link className="button button-subtle" href="/">发现视频</Link></div>)}
       {(tab === 'drafts' || tab === 'home') && <Works key={user?.id ?? 'guest'} userId={user?.id} overview={tab === 'home'} />}
       {tab === 'account' && user && <AccountSecurity key={user.id} user={user} />}
       {feedback && <p role="status" className="form-status">{feedback}</p>}

@@ -13,8 +13,8 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
-import { videoHeight } from './video-height.js';
 import { extractPoster } from './video-poster.js';
+import { renditionHeights, renditionKey, VideoRenditionsService } from './video-renditions.service.js';
 
 const maxUpload = 100 * 1024 * 1024;
 const categories: Record<VideoCategory, string> = { 旅行: 'travel', 自然: 'nature', 城市: 'city', 动画: 'animation', 生活: 'life', 科技: 'technology' };
@@ -69,6 +69,14 @@ function publishedWhere(query?: string, category?: string, tag?: string): Prisma
 }
 
 const publishedOrder = [{ publishedAt: 'desc' }, { id: 'desc' }] as const;
+
+export async function latestPublishedByUploader(db: Prisma.TransactionClient, uploaderId: string) {
+  const videos = await db.video.findMany({
+    where: { uploaderId, status: 'PUBLISHED', deletedAt: null, publishedAt: { not: null }, files: { some: { kind: 'SOURCE' } } },
+    orderBy: [...publishedOrder], select: listing, take: 5,
+  });
+  return videos.map((video) => record(video, false));
+}
 
 export interface VideoSearchQuery {
   q?: string; category?: string; tag?: string; page?: string; limit?: string;
@@ -152,12 +160,11 @@ function byteRange(header: string, size: number) {
 
 @Injectable()
 export class VideoService {
-  private readonly originalHeights = new Map<string, Promise<number | undefined>>();
   private readonly posterJobs = new Map<string, Promise<Buffer>>();
   private posterQueue = Promise.resolve();
   private readonly logger = new Logger(VideoService.name);
 
-  constructor(private readonly infrastructure: InfrastructureService) {}
+  constructor(private readonly infrastructure: InfrastructureService, private readonly renditions: VideoRenditionsService) {}
 
   private get db() { return this.infrastructure.database; }
   private get storage() { return this.infrastructure.storage; }
@@ -487,36 +494,40 @@ export class VideoService {
     return job;
   }
 
-  async media(id: string, user: Account | null, request: IncomingMessage, response: ServerResponse) {
+  async media(id: string, user: Account | null, request: IncomingMessage, response: ServerResponse, quality?: string) {
     const video = await this.db.video.findFirst({
       where: { id, deletedAt: null }, select: {
         status: true, uploaderId: true,
-        files: { ...latestSource, select: { bucket: true, objectKey: true, sizeBytes: true, contentType: true } },
+        files: { ...latestSource, select: { id: true, bucket: true, objectKey: true, sizeBytes: true, contentType: true } },
       },
     });
-    const source = video?.files[0];
-    if (!video || !source || (video.status !== 'PUBLISHED' && user?.id !== video.uploaderId && !isAdministrator(user?.role))) {
+    const original = video?.files[0];
+    if (!video || !original || (video.status !== 'PUBLISHED' && user?.id !== video.uploaderId && !isAdministrator(user?.role))) {
       throw new NotFoundException('视频文件未找到。');
     }
-    const size = source.sizeBytes == null ? (await this.storage.statObject(source.bucket, source.objectKey)).size : Number(source.sizeBytes);
-    if (!user) {
-      const key = `${source.bucket}/${source.objectKey}`;
-      let height = this.originalHeights.get(key);
-      if (!height) {
-        height = videoHeight(source.contentType, size, async (offset, bytes) => {
-          const chunks: Buffer[] = [];
-          for await (const chunk of await this.storage.getPartialObject(source.bucket, source.objectKey, offset, bytes)) chunks.push(Buffer.from(chunk));
-          return Buffer.concat(chunks);
-        });
-        if (this.originalHeights.size >= 128) {
-          const oldest = this.originalHeights.keys().next().value;
-          if (oldest) this.originalHeights.delete(oldest);
-        }
-        this.originalHeights.set(key, height);
+    let source = original;
+    if (quality === 'preview') {
+      source = await this.db.videoFile.findFirst({
+        where: { videoId: id, kind: 'MP4_VARIANT', bucket: this.infrastructure.mediaBucket,
+          objectKey: { startsWith: id + '/mp4-' + original.id + '-' }, height: { in: [...renditionHeights] } },
+        orderBy: { height: 'asc' },
+      }) ?? original;
+    } else if (quality !== undefined) {
+      const height = renditionHeights.find((value) => String(value) === quality);
+      if (!height) throw new BadRequestException('画质选项无效。');
+      const variant = await this.db.videoFile.findUnique({ where: { bucket_objectKey: {
+        bucket: this.infrastructure.mediaBucket, objectKey: renditionKey(id, original.id, height),
+      } } });
+      if (!variant || variant.kind !== 'MP4_VARIANT' || variant.videoId !== id || variant.height !== height) {
+        throw new NotFoundException('这个画质暂未准备好。');
       }
-      const pixels = await height.catch((cause: unknown) => { this.originalHeights.delete(key); throw cause; });
+      source = variant;
+    }
+    if (source === original && !user) {
+      const pixels = await this.renditions.readHeight(original);
       if (!pixels || pixels > 1080) throw new ForbiddenException('游客最高可观看 1080p，请登录后播放此原画。');
     }
+    const size = source.sizeBytes == null ? (await this.storage.statObject(source.bucket, source.objectKey)).size : Number(source.sizeBytes);
     response.setHeader('Accept-Ranges', 'bytes');
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');

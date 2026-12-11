@@ -3,10 +3,12 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronRight, Play } from 'lucide-react';
 import { Player } from '@/components/player';
+import { FilmSource } from '@/components/film-source';
 import { WatchEngagement } from '@/components/watch-engagement';
 import { WatchSidebar } from '@/components/watch-sidebar';
 import { creatorHref, formatViews, mascotArtwork, videos } from '@/lib/catalog';
 import { getCatalogVideo, getPublicEpisodes, getWatchRecommendations } from '@/lib/server-catalog';
+import { WatchPlayback } from '@/lib/watch-playback';
 
 type WatchPageProps = { params: Promise<{ id: string }> };
 
@@ -29,7 +31,7 @@ export default async function WatchPage({ params }: WatchPageProps) {
 
   return <section className="watch-page panel">
     <div className="watch-layout">
-      <div className="watch-main">
+      <div className="watch-main"><WatchPlayback>
         <Player key={video.id} video={video} />
         <header className="watch-heading">
           <h1>{video.title}{episodeLabel && <span>{episodeLabel}</span>}</h1>
@@ -38,14 +40,15 @@ export default async function WatchPage({ params }: WatchPageProps) {
             <summary>视频详情 <ChevronRight size={14} aria-hidden="true" /></summary>
             <p className="video-description">{video.description || '暂无简介。'}</p>
           </details>
+          {video.openSource && <FilmSource source={video.openSource} />}
         </header>
-        <WatchEngagement key={video.id} videoId={video.id} persisted={!videos.some((sample) => sample.id === video.id)}>
+        <WatchEngagement key={video.id} videoId={video.id} canWatchTogether={Boolean(video.clip)} persisted={!videos.some((sample) => sample.id === video.id)}>
           <div className="watch-author">
             <img className="comment-avatar" src={mascotArtwork} alt="" width={44} height={44} />
             <div><Link className="text-link" href={creatorHref(video)}><strong>{video.creator}</strong></Link><p>{video.category}</p></div>
           </div>
         </WatchEngagement>
-      </div>
+      </WatchPlayback></div>
       <WatchSidebar currentId={video.id} episodes={episodes} recommendations={recommendations} />
     </div>
   </section>;

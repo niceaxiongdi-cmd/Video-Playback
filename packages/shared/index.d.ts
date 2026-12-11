@@ -41,8 +41,11 @@ export interface DirectMessage {
   sender: ChatUser;
   recipient: ChatUser;
   body: string;
+  cinemaPath?: string;
   createdAt: string;
 }
+export type CinemaFriend = ChatUser & { retryAfterMs: number };
+export interface CinemaInvitationResult { sent: boolean; retryAfterMs: number }
 export interface Conversation { peer: ChatUser; latest: DirectMessage }
 export interface VideoReviewNotice {
   id: string;
@@ -136,3 +139,50 @@ export interface VideoRecommendationCandidates {
   relatedCount: number;
   popular: VideoRecord[];
 }
+
+export interface VideoRenditions {
+  items: { height: number; src: string }[];
+  processing: boolean;
+}
+
+export interface CinemaPlayback {
+  position: number;
+  playing: boolean;
+  rate: number;
+}
+
+export interface CinemaRoom {
+  id: string;
+  videoId: string;
+  ownerId: string;
+  playback: CinemaPlayback & { updatedAt: number };
+}
+
+export interface CinemaChat {
+  id: string;
+  kind: 'chat' | 'join' | 'leave';
+  userId: string;
+  name: string;
+  text: string;
+}
+
+export interface CinemaParticipant {
+  connectionId: string;
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  voice: boolean;
+  microphone: boolean;
+}
+
+export type CinemaSignal =
+  | { description: { type: 'offer' | 'answer'; sdp: string } }
+  | { candidate: { candidate: string; sdpMid: string | null; sdpMLineIndex: number | null; usernameFragment?: string | null } };
+
+export type CinemaEvent =
+  | { type: 'ready'; room: CinemaRoom; history: CinemaChat[]; serverTime: number; connectionId: string; iceServers: { urls: string | string[]; username?: string; credential?: string }[] }
+  | { type: 'playback'; playback: CinemaRoom['playback']; serverTime: number }
+  | { type: 'chat'; message: CinemaChat }
+  | { type: 'members'; participants: CinemaParticipant[] }
+  | { type: 'voice-signal'; from: string; signal: CinemaSignal }
+  | { type: 'error'; message: string };

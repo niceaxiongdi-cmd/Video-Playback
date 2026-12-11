@@ -4,7 +4,7 @@ import { Clock, EyeOff, MoreHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { VideoArtwork } from '@/components/video-artwork';
-import type { Video } from '@/lib/catalog';
+import { formatVideoDate, type Video } from '@/lib/catalog';
 import { setVideoDismissed, setWatchLater, useLibrary } from '@/lib/local-library';
 import styles from './search.module.css';
 
@@ -90,7 +90,7 @@ export function SearchVideoList({ videos, total, kind, query }: { videos: Video[
             <div>
               <h2><Link href={href} prefetch={false}>{video.title}</Link></h2>
               <dl className={styles.resultMeta}>
-                <div><dt>发布日期</dt><dd>{video.publishedAt ? <time dateTime={video.publishedAt}>{dateFormat.format(new Date(video.publishedAt))}</time> : '未标注'}</dd></div>
+                <div><dt>发布日期</dt><dd>{video.publishedAt ? <time dateTime={video.publishedAt}>{formatVideoDate(video.publishedAt, dateFormat)}</time> : '未标注'}</dd></div>
                 <div><dt>类型</dt><dd>{video.category}</dd></div>
                 <div><dt>作者</dt><dd>{video.creator}</dd></div>
               </dl>

@@ -1,10 +1,12 @@
 'use client';
 
 import { useMemo, useSyncExternalStore } from 'react';
+import { retiredSampleVideoIds } from '@platform/shared/built-in-video-ids.js';
 import type { Video } from './catalog';
 
 const key = 'frame-library-v1';
 const updateEvent = 'frame-library-update';
+const retiredSamples = new Set(retiredSampleVideoIds);
 
 export type DraftStatus = 'draft' | 'review' | 'approved' | 'rejected';
 export const draftLabels: Record<DraftStatus, string> = {
@@ -89,7 +91,15 @@ function subscribe(listener: () => void) {
 
 export function useLibrary() {
   const current = useSyncExternalStore(subscribe, snapshot, () => emptySnapshot);
-  return useMemo(() => parse(current), [current]);
+  return useMemo(() => {
+    const library = parse(current);
+    return {
+      ...library,
+      favorites: library.favorites.filter((id) => !retiredSamples.has(id)),
+      history: Object.fromEntries(Object.entries(library.history).filter(([id]) => !retiredSamples.has(id))),
+      watchLater: library.watchLater.filter(({ id }) => !retiredSamples.has(id)),
+    };
+  }, [current]);
 }
 
 export function getWatchProgress(id: string) {
@@ -148,13 +158,4 @@ export function removeHistory(id: string) {
     delete history[id];
     return { ...library, history };
   });
-}
-
-export function addComment(videoId: string, text: string, author: string) {
-  return update((library) => ({
-    ...library,
-    comments: [{
-      id: crypto.randomUUID(), videoId, text, author, createdAt: Date.now(),
-    }, ...library.comments],
-  }));
 }

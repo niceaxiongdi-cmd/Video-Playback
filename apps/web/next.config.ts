@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 import { networkInterfaces } from 'node:os';
 
 const config: NextConfig = {
+  distDir: process.env.SORAPLAY_WEB_DIST_DIR ?? '.next',
   poweredByHeader: false,
   agentRules: false,
   allowedDevOrigins: ['127.0.0.1', ...Object.values(networkInterfaces()).flatMap((addresses) =>

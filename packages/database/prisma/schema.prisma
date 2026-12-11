@@ -23,6 +23,7 @@ enum VideoFileKind {
   HLS_MASTER
   HLS_VARIANT
   POSTER
+  MP4_VARIANT
 }
 
 enum UploadStatus {
@@ -100,6 +101,7 @@ model DirectMessage {
   senderId    String   @db.Uuid
   recipientId String   @db.Uuid
   body        String   @db.VarChar(2000)
+  cinemaPath  String?  @db.VarChar(120)
   createdAt   DateTime @default(now())
   readAt      DateTime?
   sender      User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
@@ -109,6 +111,7 @@ model DirectMessage {
   @@index([recipientId, createdAt, id])
   @@index([recipientId, readAt, senderId])
   @@index([senderId, recipientId, createdAt, id])
+  @@index([senderId, recipientId, cinemaPath, createdAt(sort: Desc)])
 }
 
 model Session {
@@ -219,20 +222,22 @@ model VideoTag {
 
 model Comment {
   id        String    @id @default(uuid()) @db.Uuid
-  videoId   String    @db.Uuid
+  videoId   String?   @db.Uuid
+  threadKey String    @db.VarChar(80)
   authorId  String    @db.Uuid
   parentId  String?   @db.Uuid
   body      String
   createdAt DateTime  @default(now())
   deletedAt DateTime?
-  video     Video     @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  video     Video?    @relation(fields: [videoId], references: [id], onDelete: Cascade)
   author    User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  parent    Comment?  @relation("CommentReplies", fields: [parentId, videoId], references: [id, videoId], onDelete: NoAction)
+  parent    Comment?  @relation("CommentReplies", fields: [parentId, threadKey], references: [id, threadKey], onDelete: NoAction)
   replies   Comment[] @relation("CommentReplies")
 
-  @@unique([id, videoId])
-  @@index([videoId, parentId, createdAt, id])
-  @@index([parentId, videoId])
+  @@unique([id, threadKey])
+  @@index([threadKey, parentId, createdAt, id])
+  @@index([parentId, threadKey])
+  @@index([videoId])
   @@index([authorId])
 }
 

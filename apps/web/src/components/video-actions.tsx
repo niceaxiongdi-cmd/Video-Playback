@@ -1,17 +1,23 @@
 'use client';
 
-import { Bookmark, MessageCircle, Share2, ThumbsUp } from 'lucide-react';
+import { Bookmark, MessageCircle, Share2, ThumbsUp, Users } from 'lucide-react';
 import type { VideoEngagement } from '@platform/shared';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
-import { toggleFavorite, toggleLike, useLibrary } from '@/lib/local-library';
+import { getWatchProgress, toggleFavorite, toggleLike, useLibrary } from '@/lib/local-library';
+import { authPage } from '@/lib/auth-navigation';
+import { WatchPlaybackContext } from '@/lib/watch-playback';
 
-export function VideoActions({ id, commentCount, persisted = false }: {
-  id: string; commentCount?: number | null; persisted?: boolean;
+export function VideoActions({ id, commentCount, persisted = false, canWatchTogether = false }: {
+  id: string; commentCount?: number | null; persisted?: boolean; canWatchTogether?: boolean;
 }) {
   const library = useLibrary();
   const { user } = useAccount();
+  const position = useContext(WatchPlaybackContext);
+  const router = useRouter();
+  const [creating, setCreating] = useState(false);
   const saved = library.favorites.includes(id);
   const useOnlineLike = persisted && Boolean(user);
   const [engagement, setEngagement] = useState<{ viewer?: string; value: VideoEngagement }>();
@@ -53,6 +59,22 @@ export function VideoActions({ id, commentCount, persisted = false }: {
     }
   }
 
+  async function openCinema() {
+    if (creating) return;
+    if (!user) { router.push(authPage('/login', '/watch/' + id)); return; }
+    const history = getWatchProgress(id);
+    const playback = position?.current ?? { position: history && !history.completed ? history.position : 0, playing: false, rate: 1 };
+    setCreating(true);
+    setFeedback('');
+    try {
+      const room = await api<{ id: string; videoId: string }>('/cinema/rooms', { method: 'POST', body: { videoId: id, playback } });
+      router.push('/cinema/' + room.videoId + '/' + room.id + '?start=1');
+    } catch (error) {
+      setFeedback((error as Error).message);
+      setCreating(false);
+    }
+  }
+
   return <div className="video-actions">
     <button type="button" className="button button-subtle" aria-pressed={liked} disabled={liking || (useOnlineLike && !visibleEngagement)}
       title={persisted && !user ? '游客点赞只保存在当前浏览器' : undefined} onClick={() => void like()}>
@@ -63,7 +85,15 @@ export function VideoActions({ id, commentCount, persisted = false }: {
       {showCounts && <span className="action-count">{Number(saved)}</span>}
     </button>
     {showCounts && <a className="button button-subtle" href="#watch-comments"><MessageCircle size={16} /> 评论 <span className="action-count">{commentCount ?? '—'}</span></a>}
-    <button type="button" className="button button-subtle" onClick={() => void share()}><Share2 size={16} /> 分享</button>
+    {canWatchTogether ? <details className="watch-share">
+      <summary className="button button-subtle"><Share2 size={16} /> 分享</summary>
+      <div className="watch-share-menu">
+        <button className="button button-subtle" type="button" onClick={() => void share()}>复制视频链接</button>
+        <button className="button button-subtle" type="button" disabled={creating} onClick={() => void openCinema()}>
+          <Users size={16} aria-hidden="true" /> {creating ? '正在创建影院…' : '邀请其他人一起看'}
+        </button>
+      </div>
+    </details> : <button type="button" className="button button-subtle" onClick={() => void share()}><Share2 size={16} /> 分享</button>}
     <span className="form-status" role="status">{feedback}</span>
   </div>;
 }

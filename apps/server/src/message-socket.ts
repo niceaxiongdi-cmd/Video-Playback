@@ -1,16 +1,24 @@
-import { HttpException, Injectable, OnModuleDestroy } from '@nestjs/common';
-import type { MessageEvent } from '@platform/shared';
+import { HttpException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import type { DirectMessage, MessageEvent } from '@platform/shared';
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { AuthCodeService } from './auth-code.service.js';
 import { AuthService } from './auth.service.js';
+import { CinemaService } from './cinema.service.js';
+import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { MessagesService } from './messages.service.js';
 
-interface Socket {
+const notificationChannel = 'soraplay:socket-notifications';
+type Notification = { source: string; userIds: string[]; event: MessageEvent };
+
+export interface Socket {
   once(event: 'close' | 'error', listener: () => void): void;
   on(event: 'message', listener: (value: Buffer, binary: boolean) => void): void;
+  on(event: 'pong', listener: () => void): void;
   readyState: number;
   bufferedAmount: number;
+  ping(): void;
   send(data: string): void;
   close(code: number): void;
   terminate(): void;
@@ -43,20 +51,53 @@ function sameOrigin(request: IncomingMessage) {
 @Injectable()
 export class MessageSocket implements OnModuleDestroy {
   private readonly server = new (loadWebSocketServer())({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false });
+  private readonly logger = new Logger(MessageSocket.name);
+  private readonly source = randomUUID();
+  private readonly subscriber: ReturnType<InfrastructureService['redis']['duplicate']>;
   private readonly clients = new Map<Socket, { userId: string; request: IncomingMessage }>();
   private heartbeat?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly auth: AuthService, private readonly codes: AuthCodeService, private readonly messages: MessagesService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly codes: AuthCodeService,
+    private readonly messages: MessagesService,
+    private readonly infrastructure: InfrastructureService,
+    private readonly cinema: CinemaService,
+  ) {
+    this.subscriber = infrastructure.redis.duplicate({ autoResubscribe: false });
+  }
 
   attach(server: Server) {
+    this.cinema.attach();
+    this.subscriber.on('error', () => this.logger.debug('Message relay connection is unavailable.'));
+    this.subscriber.on('ready', () => {
+      void this.subscriber.subscribe(notificationChannel).catch(() => this.logger.warn('Could not subscribe to message events.'));
+    });
+    this.subscriber.on('message', (channel, data) => {
+      if (channel !== notificationChannel) return;
+      try {
+        const { source, userIds, event } = JSON.parse(data) as Notification;
+        if (source !== this.source && Array.isArray(userIds) && event) this.deliver(userIds, event);
+      } catch { this.logger.warn('Invalid message relay event.'); }
+    });
+    void this.subscriber.connect().catch(() => this.logger.debug('Waiting to reconnect to the message relay.'));
+
     server.on('upgrade', (request, socket, head) => {
       const reject = (status: string) => { if (!socket.destroyed) socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`); };
       socket.once('error', () => socket.destroy());
-      if (request.url !== '/api/messages/socket') return reject('404 Not Found');
+      const [path, query] = (request.url ?? '').split('?', 2);
+      const isCinema = path === '/api/cinema/socket';
+      if (!isCinema && request.url !== '/api/messages/socket') return reject('404 Not Found');
       if (!sameOrigin(request)) return reject('403 Forbidden');
-      void this.auth.current(request).then((viewer) => {
+      void this.auth.current(request).then(async (viewer) => {
         if (!viewer) return reject('401 Unauthorized');
-        if (!socket.destroyed) this.server.handleUpgrade(request, socket, head, (connection) => this.connected(connection, viewer.id, request));
+        const room = isCinema ? await this.cinema.room(new URLSearchParams(query).get('room') ?? '') : null;
+        if (isCinema && !room) return reject('404 Not Found');
+        if (socket.destroyed) return;
+        this.server.handleUpgrade(request, socket, head, (connection) => {
+          if (room) void this.cinema.connected(connection, request, viewer, room);
+          else this.connected(connection, viewer.id, request);
+        });
       }).catch(() => reject('503 Service Unavailable'));
     });
     this.heartbeat = setInterval(() => {
@@ -96,16 +137,27 @@ export class MessageSocket implements OnModuleDestroy {
   }
 
   notifyReviewNotices(userId: string, videoChanged: boolean) {
-    this.notifyUser(userId, { type: 'review-notices', videoChanged });
+    this.notifyUsers([userId], { type: 'review-notices', videoChanged });
   }
 
   notifyDirectMessagesRead(userId: string) {
-    this.notifyUser(userId, { type: 'direct-messages-read' });
+    this.notifyUsers([userId], { type: 'direct-messages-read' });
   }
 
-  private notifyUser(userId: string, event: MessageEvent) {
+  notifyDirectMessage(senderId: string, recipientId: string, message: DirectMessage) {
+    this.notifyUsers([senderId, recipientId], { type: 'message', message });
+  }
+
+  private notifyUsers(userIds: string[], event: MessageEvent, skip?: Socket) {
+    this.deliver(userIds, event, skip);
+    const notification: Notification = { source: this.source, userIds, event };
+    void this.infrastructure.redis.publish(notificationChannel, JSON.stringify(notification))
+      .catch(() => this.logger.warn('Could not relay message notifications.'));
+  }
+
+  private deliver(userIds: string[], event: MessageEvent, skip?: Socket) {
     for (const [connection, client] of this.clients) {
-      if (client.userId !== userId) continue;
+      if (connection === skip || !userIds.includes(client.userId)) continue;
       void this.authorized(connection).then((account) => {
         if (account) this.reply(connection, event);
       });
@@ -123,11 +175,7 @@ export class MessageSocket implements OnModuleDestroy {
       await this.codes.limit('direct-message', viewer.id, 60);
       const sent = await this.messages.send(viewer.id, payload.uid, payload.body);
       this.reply(connection, { type: 'message', message: sent.message, requestId });
-      for (const [peer, client] of this.clients) {
-        if (peer !== connection && (client.userId === sent.recipientId || client.userId === viewer.id)) {
-          void this.authorized(peer).then((account) => { if (account) this.reply(peer, { type: 'message', message: sent.message }); });
-        }
-      }
+      this.notifyUsers([sent.recipientId, viewer.id], { type: 'message', message: sent.message }, connection);
     } catch (error) {
       this.reply(connection, { type: 'error', message: error instanceof HttpException ? error.message : '消息发送失败，请稍后重试。', requestId });
     }
@@ -135,6 +183,7 @@ export class MessageSocket implements OnModuleDestroy {
 
   onModuleDestroy() {
     clearInterval(this.heartbeat);
+    this.subscriber.disconnect();
     for (const connection of this.clients.keys()) connection.terminate();
     this.server.close();
   }

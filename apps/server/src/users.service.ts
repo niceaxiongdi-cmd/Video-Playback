@@ -4,6 +4,7 @@ import type { ConnectionPage, PublicUser } from '@platform/shared';
 import { formatUid, parseUid } from '@platform/shared/user-uid.js';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
+import { latestPublishedByUploader } from './video.service.js';
 
 export const chatUserSelection = { uid: true, displayName: true, status: true, avatar: { select: { id: true } } } as const;
 
@@ -46,7 +47,7 @@ export class UsersService {
     if (query.match !== 'name' && uidText) matches.push(Prisma.sql`
       lpad(u.uid::text, greatest(9, length(u.uid::text)), '0') LIKE ${`%${uidText}%`}`);
     if (!matches.length) return { items: [], page, pageSize, total: 0 };
-    const where = Prisma.join(matches, ' OR ');
+    const where = Prisma.sql`(${Prisma.join(matches, ' OR ')}) ${viewerId ? Prisma.sql`AND u.id <> ${viewerId}::uuid` : Prisma.empty}`;
     return this.db.$transaction(async (tx) => {
       const keys = await tx.$queryRaw<{ id: string }[]>`
         SELECT u.id FROM "User" u WHERE ${where}
@@ -57,6 +58,22 @@ export class UsersService {
       const rows = await tx.user.findMany({ where: { id: { in: keys.map(({ id }) => id) } }, select: { id: true, ...selection(viewerId) } });
       const users = new Map(rows.map((user) => [user.id, publicUser(user)]));
       return { items: keys.flatMap(({ id }) => users.get(id) ?? []), page, pageSize, total: Number(total) };
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  async exactNickname(query: unknown, viewerId?: string) {
+    const name = typeof query === 'string' ? query.trim() : '';
+    if (!name || name.length > 80 || name.includes('\0')) return null;
+    return this.db.$transaction(async (tx) => {
+      const [match] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT u.id FROM "User" u
+        WHERE lower(u."displayName") = lower(${name})
+          ${viewerId ? Prisma.sql`AND u.id <> ${viewerId}::uuid` : Prisma.empty}
+        ORDER BY (SELECT count(*) FROM "Follow" WHERE "targetId" = u.id) DESC, u.uid ASC
+        LIMIT 1`;
+      if (!match) return null;
+      const user = await tx.user.findUniqueOrThrow({ where: { id: match.id }, select: selection(viewerId) });
+      return { user: publicUser(user), videos: await latestPublishedByUploader(tx, match.id) };
     }, { isolationLevel: 'RepeatableRead' });
   }
 

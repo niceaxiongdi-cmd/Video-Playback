@@ -10,7 +10,13 @@ export class UsersController {
   @Get('search')
   @Header('Cache-Control', 'private, no-store')
   async search(@Req() request: IncomingMessage, @Query() query: { q?: string; page?: string; limit?: string; match?: string }) {
-    return this.users.search(query, (await this.auth.current(request))?.id);
+    return this.users.search(query, (await this.auth.me(request)).user?.id);
+  }
+
+  @Get('search/exact')
+  @Header('Cache-Control', 'private, no-store')
+  async exact(@Req() request: IncomingMessage, @Query('q') query: unknown) {
+    return { match: await this.users.exactNickname(query, (await this.auth.me(request)).user?.id) };
   }
 
   @Get(':uid')
