@@ -43,6 +43,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getCenter(find.text('360p')).dy,
         lessThan(tester.getCenter(find.text('1080p')).dy));
+    await tester.tap(find.text('测试第一集'));
+    await tester.pumpAndSettle();
+    expect(find.text('360p'), findsNothing);
+    await tester.tap(quality);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('360p'));
     await tester.pumpAndSettle();
@@ -70,16 +75,20 @@ void main() {
 
   testWidgets('Hides controls during playback and brings them back on tap',
       (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
     final service = _PlayerTestService(provideSource: true);
     addTearDown(service.close);
     final messenger = tester.binding.defaultBinaryMessenger;
     MethodChannel? playerChannel;
     var playing = false;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views,
+    var createdSurfaces = 0;
+    messenger.setMockMethodCallHandler(const MethodChannel('soraplay/video'),
         (call) async {
       if (call.method == 'create') {
-        final id = (call.arguments as Map)['id'];
-        playerChannel = MethodChannel('soraplay/video/$id');
+        createdSurfaces++;
+        const id = 42;
+        playerChannel = const MethodChannel('soraplay/video/$id');
         messenger.setMockMethodCallHandler(playerChannel!, (call) async {
           if (call.method == 'play' || call.method == 'pause') {
             playing = call.method == 'play';
@@ -88,6 +97,7 @@ void main() {
             return {
               'ready': true,
               'failed': false,
+              'hasFrame': true,
               'playing': playing,
               'position': 5000,
               'duration': 60000,
@@ -95,11 +105,13 @@ void main() {
           }
           return null;
         });
+        return id;
       }
       return null;
     });
     addTearDown(() {
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+      messenger.setMockMethodCallHandler(
+          const MethodChannel('soraplay/video'), null);
       if (playerChannel case final channel?) {
         messenger.setMockMethodCallHandler(channel, null);
       }
@@ -111,6 +123,21 @@ void main() {
     expect(find.byType(AndroidVideoSurface), findsOneWidget);
     final fullscreen = find.byTooltip('全屏');
     final videoPicture = find.byKey(const ValueKey('player-picture'));
+
+    final normalSize = tester.view.physicalSize;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.tap(fullscreen);
+    tester.view.physicalSize = const Size(915, 412);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(videoPicture), const Size(915, 412));
+    expect(find.byTooltip('播放').hitTestable(), findsOneWidget);
+    expect(createdSurfaces, 1);
+    expect(tester.getSize(find.byType(Texture)).height, 412);
+    expect(
+        tester.getCenter(find.byType(Texture)), tester.getCenter(videoPicture));
+    await tester.tap(find.byTooltip('退出全屏'));
+    tester.view.physicalSize = normalSize;
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('播放'));
     await tester.pump(const Duration(milliseconds: 400));

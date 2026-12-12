@@ -482,7 +482,7 @@ export class VideoService {
     const path = join(directory, 'video');
     const bucket = this.infrastructure.sourceBucket;
     const sourceId = randomUUID();
-    const objectKey = `${id}/${randomUUID()}.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
+    const objectKey = `${id}/${sourceId}.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
     const coverBucket = this.infrastructure.mediaBucket;
     const coverKey = posterKey(id, sourceId);
     let coverUploadAttempted = false;
@@ -524,12 +524,12 @@ export class VideoService {
           data: { status: 'READY', sourceName: name },
         });
         if (!result.count) throw new ConflictException('作品已提交，请刷新我的作品。');
-        const replaced = { videoId: id, OR: [
+        const replaced: Prisma.VideoFileWhereInput = { videoId: id, OR: [
           { kind: 'SOURCE' },
           { kind: 'POSTER', objectKey: { startsWith: posterPrefix(id) } },
-        ] } as const;
-        const files = await tx.videoFile.findMany({ where: { ...replaced, OR: [...replaced.OR] } });
-        await tx.videoFile.deleteMany({ where: { ...replaced, OR: [...replaced.OR] } });
+        ] };
+        const files = await tx.videoFile.findMany({ where: replaced });
+        await tx.videoFile.deleteMany({ where: replaced });
         await tx.videoFile.create({ data: { id: sourceId, videoId: id, kind: 'SOURCE', bucket, objectKey, contentType: type, sizeBytes: BigInt(length) } });
         if (coverStored && cover) {
           await tx.videoFile.create({ data: {

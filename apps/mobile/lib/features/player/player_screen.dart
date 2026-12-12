@@ -482,23 +482,23 @@ class _PlayerScreenState extends State<PlayerScreen>
             TapRegion(
               groupId: qualityRegion,
               child: Tooltip(
-              message: '清晰度',
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  disabledForegroundColor: Colors.white38,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: const Size(48, 48),
+                message: '清晰度',
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white38,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: loadingDetails || loadError != null
+                      ? null
+                      : () {
+                          setState(() => qualityMenuOpen = !qualityMenuOpen);
+                          _scheduleControlsHide();
+                        },
+                  child: Text(quality == null ? '自动' : '${quality}p'),
                 ),
-                onPressed: loadingDetails || loadError != null
-                    ? null
-                    : () {
-                        setState(() => qualityMenuOpen = !qualityMenuOpen);
-                        _scheduleControlsHide();
-                      },
-                child: Text(quality == null ? '自动' : '${quality}p'),
               ),
-            ),
             ),
             IconButton(
               color: Colors.white,

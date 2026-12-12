@@ -1,4 +1,4 @@
-import { Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Put, StreamableFile, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import { AuthService, requireAppRequest } from './auth.service.js';
 import { MessageSocket } from './message-socket.js';
@@ -8,6 +8,24 @@ import { validUid } from './users.service.js';
 @Controller('messages')
 export class MessagesController {
   constructor(private readonly auth: AuthService, private readonly messages: MessagesService, private readonly socket: MessageSocket) {}
+
+  @Put('conversations/:uid/attachment/:kind')
+  async upload(@Req() request: IncomingMessage, @Param('uid') uid: string, @Param('kind') kind: string) {
+    requireAppRequest(request);
+    const viewer = await this.auth.requireAccount(request);
+    const sent = await this.messages.upload(viewer.id, uid, kind, request);
+    this.socket.notifyDirectMessage(viewer.id, sent.recipientId, sent.message);
+    return sent.message;
+  }
+
+  @Get('attachment/:id')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async attachment(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
+    const viewer = await this.auth.requireAccount(request);
+    const file = await this.messages.attachment(viewer.id, id);
+    return new StreamableFile(file, { type: 'application/octet-stream', disposition: 'attachment' });
+  }
 
   @Get('reviews')
   @Header('Cache-Control', 'private, no-store')

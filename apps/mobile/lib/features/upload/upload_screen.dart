@@ -47,8 +47,8 @@ class _UploadForm extends StatefulWidget {
   State<_UploadForm> createState() => _UploadFormState();
 }
 
-class _SelectedVideo {
-  const _SelectedVideo(this.file, this.name);
+class _SelectedFile {
+  const _SelectedFile(this.file, this.name);
 
   final File file;
   final String name;
@@ -69,41 +69,51 @@ class _UploadFormState extends State<_UploadForm> {
   final description = TextEditingController();
   late Future<List<({String slug, String label})>> categories =
       widget.service.categories();
-  _SelectedVideo? file;
+  _SelectedFile? file;
+  _SelectedFile? cover;
   String? category;
   String? draftId;
   String? error;
   bool busy = false;
   bool picking = false;
-  bool sourceUploaded = false;
+  bool coverChanged = false;
+  bool sourceAttempted = false;
   String? stage;
   double? progress;
 
   @override
   void dispose() {
-    if (!busy) file?.release();
+    if (!busy) {
+      file?.release();
+      cover?.release();
+    }
     title.dispose();
     description.dispose();
     super.dispose();
   }
 
-  Future<void> _pickVideo() async {
+  Future<void> _pickFile({bool isCover = false}) async {
     setState(() {
       picking = true;
       error = null;
     });
     try {
-      final result = await picker.invokeMapMethod<String, String>('pick');
+      final result = await picker
+          .invokeMapMethod<String, String>(isCover ? 'pickCover' : 'pick');
       if (result == null) return;
-      final picked = _SelectedVideo(File(result['path']!), result['name']!);
+      final picked = _SelectedFile(File(result['path']!), result['name']!);
       if (!mounted) {
         await picked.release();
         return;
       }
-      file?.release();
+      (isCover ? cover : file)?.release();
       setState(() {
-        file = picked;
-        sourceUploaded = false;
+        if (isCover) {
+          cover = picked;
+          coverChanged = true;
+        } else {
+          file = picked;
+        }
       });
     } on PlatformException catch (failure) {
       if (mounted) {
@@ -116,9 +126,18 @@ class _UploadFormState extends State<_UploadForm> {
     }
   }
 
+  void _clearCover() {
+    cover?.release();
+    setState(() {
+      cover = null;
+      coverChanged = true;
+    });
+  }
+
   Future<void> _submit() async {
     if (busy || picking || !form.currentState!.validate()) return;
     final selected = file;
+    final selectedCover = cover;
     if (selected == null) {
       setState(() => error = '请先选择视频文件。');
       return;
@@ -135,19 +154,47 @@ class _UploadFormState extends State<_UploadForm> {
       stage = '保存投稿信息';
     });
     try {
-      final id = await widget.service.saveVideoDraft(
-        id: draftId,
-        title: title.text.trim(),
-        description: description.text.trim(),
-        category: selectedCategory,
-      );
+      final previousId = draftId;
+      final submitted = sourceAttempted &&
+          previousId != null &&
+          const {'READY', 'PUBLISHED'}
+              .contains((await widget.service.myVideo(previousId)).status);
       if (!mounted) return;
-      draftId = id;
-      if (!sourceUploaded) {
+      if (!submitted) {
+        final id = await widget.service.saveVideoDraft(
+          id: previousId,
+          title: title.text.trim(),
+          description: description.text.trim(),
+          category: selectedCategory,
+        );
+        if (!mounted) return;
+        draftId = id;
+        if (coverChanged) {
+          setState(() => stage = '保存封面');
+          if (selectedCover == null) {
+            await widget.service.removeVideoPoster(id);
+          } else {
+            final contentType = switch (selectedCover.name.toLowerCase()) {
+              final name when name.endsWith('.png') => 'image/png',
+              final name when name.endsWith('.webp') => 'image/webp',
+              _ => 'image/jpeg',
+            };
+            await widget.service.uploadVideoPoster(
+              id,
+              bytes: selectedCover.file.openRead(),
+              length: await selectedCover.file.length(),
+              filename: selectedCover.name,
+              contentType: contentType,
+            );
+          }
+          if (!mounted) return;
+          coverChanged = false;
+        }
         setState(() {
           progress = 0;
           stage = '上传视频';
         });
+        sourceAttempted = true;
         await widget.service.uploadVideoSource(
           id,
           bytes: selected.file.openRead(),
@@ -160,25 +207,21 @@ class _UploadFormState extends State<_UploadForm> {
             if (mounted && total > 0) setState(() => progress = sent / total);
           },
         );
-        if (!mounted) return;
-        sourceUploaded = true;
       }
-      setState(() {
-        stage = '提交审核';
-        progress = null;
-      });
-      await widget.service.submitVideo(id);
       if (!mounted) return;
       await selected.release();
+      await selectedCover?.release();
       if (!mounted) return;
       form.currentState!.reset();
       title.clear();
       description.clear();
       setState(() {
         file = null;
+        cover = null;
         category = null;
         draftId = null;
-        sourceUploaded = false;
+        coverChanged = false;
+        sourceAttempted = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已提交审核，可在「我的投稿」查看进度。')),
@@ -196,6 +239,7 @@ class _UploadFormState extends State<_UploadForm> {
         });
       } else {
         await selected.release();
+        await selectedCover?.release();
       }
     }
   }
@@ -214,7 +258,7 @@ class _UploadFormState extends State<_UploadForm> {
                   borderRadius: BorderRadius.circular(22),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(22),
-                    onTap: busy || picking ? null : _pickVideo,
+                    onTap: busy || picking ? null : () => _pickFile(),
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Column(
@@ -243,6 +287,36 @@ class _UploadFormState extends State<_UploadForm> {
                       ),
                     ),
                   ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: cover == null
+                      ? const Icon(Icons.image_outlined, color: soraPink)
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: Image.file(
+                            cover!.file,
+                            width: 64,
+                            height: 42,
+                            cacheWidth: 256,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.broken_image_outlined),
+                          ),
+                        ),
+                  title: Text(cover?.name ?? '选择封面（选填）',
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(cover == null ? '未选择时使用视频第一个有画面的帧' : '点击更换封面'),
+                  onTap:
+                      busy || picking ? null : () => _pickFile(isCover: true),
+                  trailing: cover == null
+                      ? null
+                      : IconButton(
+                          tooltip: '移除封面',
+                          onPressed: busy || picking ? null : _clearCover,
+                          icon: const Icon(Icons.close),
+                        ),
                 ),
                 const SizedBox(height: 20),
                 TextFormField(

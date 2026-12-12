@@ -37,16 +37,19 @@ class DirectMessage {
 }
 
 class InboxConversation {
-  const InboxConversation({required this.peer, required this.latest});
+  const InboxConversation(
+      {required this.peer, required this.latest, this.unread = 0});
 
   factory InboxConversation.fromJson(Map<String, dynamic> json) =>
       InboxConversation(
         peer: ChatPeer.fromJson(json['peer'] as Map<String, dynamic>),
         latest: DirectMessage.fromJson(json['latest'] as Map<String, dynamic>),
+        unread: json['unread'] as int? ?? 0,
       );
 
   final ChatPeer peer;
   final DirectMessage latest;
+  final int unread;
 }
 
 class ReviewNotice {

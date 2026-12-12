@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -30,6 +31,17 @@ class ApiClient {
 
   Uri resolve(String path) => baseUrl.resolve(path);
 
+  Map<String, String> posterHeaders(String path) {
+    final url = resolve(path);
+    return {
+      if (url.hasAuthority &&
+          url.origin == baseUrl.origin &&
+          RegExp(r'^/api/videos/[^/]+/poster$').hasMatch(url.path) &&
+          _sessionCookieHeader.isNotEmpty)
+        'Cookie': _sessionCookieHeader,
+    };
+  }
+
   void clearSession() => _cookies.clear();
 
   void close() => _dio.close(force: true);
@@ -43,13 +55,15 @@ class ApiClient {
   Future<dynamic> patch(String path, {required Map<String, dynamic> data}) =>
       _request('PATCH', path, data: data);
 
-  Future<void> uploadVideo(
+  Future<dynamic> delete(String path) => _request('DELETE', path);
+
+  Future<void> uploadFile(
     String path, {
     required Stream<List<int>> bytes,
     required int length,
     required String filename,
     required String contentType,
-    required void Function(int sent, int total) onProgress,
+    void Function(int sent, int total)? onProgress,
   }) async {
     await get('/api/auth/me');
     final response = await _send(
@@ -67,24 +81,90 @@ class ApiClient {
     _bodyOrError(response);
   }
 
-  Future<Map<String, dynamic>> sendDirectMessage(
-      String uid, String body) async {
+  Future<File> downloadMessage(String id, Directory folder) async {
+    final path = '/api/messages/attachment/${Uri.encodeComponent(id)}';
+    final response = await _send('GET', path, binary: true, upload: true);
+    final body = response.data as ResponseBody;
+    if (response.statusCode != 200) {
+      await body.stream.listen(null).cancel();
+      throw const ApiException('附件暂时无法下载，请重试。');
+    }
+    final file = await File(
+            '${folder.path}${Platform.pathSeparator}${Uri.encodeComponent(id)}.bin')
+        .create();
+    try {
+      await body.stream.cast<List<int>>().pipe(file.openWrite());
+      return file;
+    } catch (_) {
+      if (await file.exists()) {
+        await file.delete();
+      }
+      throw const ApiException('附件下载失败。');
+    }
+  }
+
+  Future<WebSocket> _openMessageSocket(HttpClient transport) async {
     await get('/api/auth/me');
     final cookie = _sessionCookieHeader;
-    if (cookie.isEmpty) throw const ApiException('请重新登录后发送消息。');
+    if (cookie.isEmpty) throw const ApiException('请重新登录后查看消息。');
     final endpoint = resolve('/api/messages/socket').replace(
       scheme: baseUrl.scheme == 'https' ? 'wss' : 'ws',
     );
+    return WebSocket.connect(
+      endpoint.toString(),
+      headers: {'Origin': baseUrl.origin, 'Cookie': cookie},
+      customClient: transport,
+    ).timeout(const Duration(seconds: 8));
+  }
+
+  Stream<String> messageEvents() {
+    final transport = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 6);
+    WebSocket? socket;
+    late final StreamController<String> events;
+    Future<void> connect() async {
+      try {
+        final connection = await _openMessageSocket(transport);
+        if (!events.hasListener) {
+          await connection.close();
+          return;
+        }
+        socket = connection;
+        connection.pingInterval = const Duration(seconds: 20);
+        events.add('connected');
+        await for (final packet in connection) {
+          if (packet is! String) continue;
+          final event = jsonDecode(packet);
+          if (event is Map && event['type'] is String) {
+            events.add(event['type'] as String);
+          }
+        }
+      } catch (_) {
+        // The inbox reconnects after either a failed handshake or a closed socket.
+      } finally {
+        transport.close(force: true);
+        await events.close();
+      }
+    }
+
+    events = StreamController<String>(
+      onListen: connect,
+      onCancel: () {
+        socket?.close();
+        transport.close(force: true);
+      },
+    );
+    return events.stream;
+  }
+
+  Future<Map<String, dynamic>> sendDirectMessage(
+      String uid, String body) async {
     final transport = HttpClient()
       ..connectionTimeout = const Duration(seconds: 6);
     WebSocket? socket;
     final requestId = DateTime.now().microsecondsSinceEpoch.toString();
     try {
-      socket = await WebSocket.connect(
-        endpoint.toString(),
-        headers: {'Origin': baseUrl.origin, 'Cookie': cookie},
-        customClient: transport,
-      ).timeout(const Duration(seconds: 8));
+      socket = await _openMessageSocket(transport);
       socket.add(jsonEncode({
         'type': 'send',
         'uid': uid,
@@ -186,6 +266,7 @@ class ApiClient {
       Map<String, dynamic>? query,
       Map<String, Object>? headers,
       void Function(int sent, int total)? onSendProgress,
+      bool binary = false,
       bool rangeProbe = false,
       bool upload = false}) async {
     final developmentHost = kDebugMode &&
@@ -209,7 +290,7 @@ class ApiClient {
           followRedirects: false,
           sendTimeout: upload ? const Duration(minutes: 5) : null,
           receiveTimeout: upload ? const Duration(minutes: 3) : null,
-          responseType: rangeProbe ? ResponseType.stream : null,
+          responseType: rangeProbe || binary ? ResponseType.stream : null,
           headers: {
             ...?headers,
             if (method != 'GET') 'X-Frame-Request': '1',

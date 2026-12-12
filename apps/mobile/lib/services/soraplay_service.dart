@@ -1,3 +1,4 @@
+import 'dart:io';
 import '../core/api_client.dart';
 import '../models/account.dart';
 import '../models/auth.dart';
@@ -11,6 +12,8 @@ class SoraPlayService {
   final ApiClient _api;
 
   String assetUrl(String path) => _api.resolve(path).toString();
+
+  Map<String, String> posterHeaders(String path) => _api.posterHeaders(path);
 
   void close() => _api.close();
 
@@ -55,6 +58,121 @@ class SoraPlayService {
     return (items: _videoList(body['items']), total: body['total'] as int);
   }
 
+  Future<({List<SearchUser> items, int total})> searchUsers(
+      String keyword, String match, int page) async {
+    final data = await _api.get('/api/users/search', query: {
+      'q': keyword,
+      'page': '$page',
+      'limit': '6',
+      if (match.isNotEmpty) 'match': match,
+    }) as Map;
+    return (
+      items:
+          (data['items'] as List).map((u) => SearchUser.fromJson(u)).toList(),
+      total: data['total'] as int
+    );
+  }
+
+  Future<({SearchUser user, List<VideoSummary> videos})?> exactUser(
+      String keyword) async {
+    final data =
+        await _api.get('/api/users/search/exact', query: {'q': keyword}) as Map;
+    final match = data['match'];
+    if (match == null) return null;
+    return (
+      user: SearchUser.fromJson(match['user']),
+      videos: _videoList(match['videos'])
+    );
+  }
+
+  Future<SearchUser> followUser(String uid, bool following) async =>
+      SearchUser.fromJson(await _api
+          .patch('/api/users/$uid/follow', data: {'following': following}));
+
+  Future<({List<VideoSummary> items, int total})> searchCatalog(
+      String query, Map<String, String> filters, int page) async {
+    const size = 12;
+    final words = query.toLowerCase().split(RegExp(r'\s+'));
+    final films = await _api.get('/api/videos/open-films') as List;
+    final catalog = <Map<String, dynamic>>[
+      {
+        'id': 'spring-beyond',
+        'title': '春之彼方',
+        'creator': 'SoraPlay 影像',
+        'description': '春风吹过堤岸，落樱飘进蔚蓝的天空。跟随镜头走进这支原创春日动画预告。',
+        'category': '动画',
+        'categorySlug': 'animation',
+        'tags': ['春日', '原创动画', '治愈', '番剧'],
+        'clip': '/media/sora-spring.webm',
+        'cover': '/media/sora-hero.webp',
+        'source': 'SoraPlay',
+        'credit': 'SoraPlay 影像',
+        'license': {'label': '原创'},
+        'qualities': [
+          for (final h in [360, 480, 720, 1080])
+            {'height': h, 'src': '/media/sora-spring-${h}p.webm'}
+        ],
+      },
+      ...films.cast<Map<String, dynamic>>()
+    ];
+    final samples = catalog.where((film) {
+      final tags = [
+        if (film['id'] != 'spring-beyond') ...['影视', '开放影库'],
+        ...film['tags'] as List
+      ];
+      final text = [
+        film['title'],
+        film['creator'],
+        film['description'],
+        film['category'],
+        ...tags
+      ].join(' ').toLowerCase();
+      return words.every(text.contains) &&
+          (!filters.containsKey('tag') || tags.contains(filters['tag'])) &&
+          (!filters.containsKey('year') ||
+              film['releasedAt'].toString().startsWith(filters['year']!)) &&
+          (!filters.containsKey('category') ||
+              film['categorySlug'] == filters['category']);
+    }).toList();
+    // Include enough earlier database rows to merge the built-in films across pages.
+    final offset = (page - 1) * size;
+    final skip = offset.clamp(0, samples.length);
+    final data = await _api.get('/api/videos/search', query: {
+      'q': query,
+      ...filters,
+      'offset': (offset - skip).toString(),
+      'limit': (size + skip).toString()
+    }) as Map;
+    final rows = [
+      ...(data['items'] as List).cast<Map<String, dynamic>>(),
+      ...samples
+    ];
+    final key =
+        const {'likes': 'likeCount', 'clicks': 'clickCount'}[filters['sort']];
+    final order = filters['direction'] == 'asc' ? 1 : -1;
+    String date(Map row) => row['publishedAt'] ?? row['releasedAt'] ?? '';
+    rows.sort((a, b) {
+      if (key != null) {
+        final diff = (a[key] as int? ?? 0).compareTo(b[key] as int? ?? 0);
+        if (diff != 0) return order * diff;
+      }
+      if (date(a).isEmpty != date(b).isEmpty) {
+        return date(a).isEmpty ? 1 : -1;
+      }
+      return (key == null ? order : -1) * date(a).compareTo(date(b));
+    });
+    return (
+      items: rows
+          .skip(skip)
+          .take(size)
+          .map((row) => row.containsKey('clip')
+              ? VideoSummary.fromOpenFilm(row)
+              : VideoSummary.fromJson(row))
+          .toList(),
+      total: (data['total'] as int) + samples.length
+    );
+  }
+
   Future<List<VideoSummary>> recommendations(String id) async {
     final body =
         await _api.get('/api/videos/watch-recommendations', query: {'id': id})
@@ -67,6 +185,35 @@ class SoraPlayService {
 
   Future<List<VideoSummary>> myVideos() async =>
       _videoList(await _api.get('/api/videos/mine'));
+
+  Future<List<VideoSummary>> publicUploads(String uid, String name) async {
+    final rows = await _api.get('/api/videos', query: {'q': name}) as List;
+    return _videoList(rows.where((row) => row['creatorUid'] == uid).toList());
+  }
+
+  Future<SearchUser> profileByUid(String uid) async =>
+      SearchUser.fromJson(await _api.get('/api/users/$uid'));
+
+  Future<File> attachment(String id, Directory folder) =>
+      _api.downloadMessage(id, folder);
+
+  Future<void> sendAttachment(String uid, String kind, File file) async =>
+      _api.uploadFile('/api/messages/conversations/$uid/attachment/$kind',
+          bytes: file.openRead(),
+          length: await file.length(),
+          filename: 'chat.bin',
+          contentType: 'application/octet-stream',
+          onProgress: (_, __) {});
+
+  Stream<String> messageEvents() => _api.messageEvents();
+
+  Future<int> unreadMessages() async {
+    final counts = await _api.get('/api/messages/unread') as Map;
+    return (counts['direct'] as int) + (counts['reviews'] as int);
+  }
+
+  Future<VideoSummary> myVideo(String id) async => VideoSummary.fromJson(
+      await _api.get('/api/videos/mine/$id') as Map<String, dynamic>);
 
   Future<String> saveVideoDraft({
     String? id,
@@ -94,7 +241,7 @@ class SoraPlayService {
     required String contentType,
     required void Function(int sent, int total) onProgress,
   }) =>
-      _api.uploadVideo(
+      _api.uploadFile(
         '/api/videos/$id/source',
         bytes: bytes,
         length: length,
@@ -103,8 +250,23 @@ class SoraPlayService {
         onProgress: onProgress,
       );
 
-  Future<void> submitVideo(String id) async {
-    await _api.post('/api/videos/$id/submit');
+  Future<void> uploadVideoPoster(
+    String id, {
+    required Stream<List<int>> bytes,
+    required int length,
+    required String filename,
+    required String contentType,
+  }) =>
+      _api.uploadFile(
+        '/api/videos/$id/poster',
+        bytes: bytes,
+        length: length,
+        filename: filename,
+        contentType: contentType,
+      );
+
+  Future<void> removeVideoPoster(String id) async {
+    await _api.delete('/api/videos/$id/poster');
   }
 
   Future<({List<T> items, bool hasMore})> _inboxPage<T>(
@@ -185,6 +347,12 @@ class SoraPlayService {
       _api.playbackSource(path);
 
   Future<PlaybackSource> openFilmSource(String path) async {
+    if (RegExp(r'^/media/sora-spring(?:-(?:360|480|720|1080)p)?\.webm$')
+        .hasMatch(path)) {
+      final base = _api.baseUrl;
+      final web = base.port == 4000 ? base.replace(port: 3000) : base;
+      return (url: web.resolve(path), headers: const <String, String>{});
+    }
     final url = Uri.tryParse(path);
     if (url == null ||
         url.scheme != 'https' ||
@@ -298,4 +466,20 @@ class SoraPlayService {
     await _api.post('/api/auth/logout');
     _api.clearSession();
   }
+}
+
+class SearchUser {
+  const SearchUser(this.uid, this.name, this.avatar, this.followers,
+      this.followed, this.bio);
+  factory SearchUser.fromJson(Map json) => SearchUser(
+      json['uid'],
+      json['displayName'],
+      json['avatarUrl'],
+      json['followerCount'],
+      json['followed'] ?? false,
+      json['bio'] ?? '');
+  final String uid, name, bio;
+  final String? avatar;
+  final int followers;
+  final bool followed;
 }

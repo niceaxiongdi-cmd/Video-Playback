@@ -22,6 +22,9 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState('');
   const [previewFrame, setPreviewFrame] = useState('');
+  const [cover, setCover] = useState<File>();
+  const [coverPreview, setCoverPreview] = useState('');
+  const [coverRemoved, setCoverRemoved] = useState(false);
   const [dimensions, setDimensions] = useState('');
   const [dragging, setDragging] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -36,6 +39,25 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
+  useEffect(() => {
+    if (!cover) return;
+    const url = URL.createObjectURL(cover);
+    setCoverPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [cover]);
+
+  function chooseCover(candidate: File | undefined) {
+    if (!candidate || busy) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(candidate.type) ||
+        !candidate.size || candidate.size > 10 * 1024 ** 2) {
+      setFeedback('请选择 10 MiB 以内的 JPG、PNG 或 WebP 封面。');
+      return;
+    }
+    setCover(candidate);
+    setCoverRemoved(false);
+    setFeedback('');
+  }
 
   function choose(candidate: File | undefined) {
     if (!candidate || busy) return;
@@ -74,6 +96,11 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
         },
       });
       setSavedId(video.id);
+      if (cover) {
+        await api(`/videos/${video.id}/poster`, { method: 'PUT', body: cover });
+      } else if (coverRemoved) {
+        await api(`/videos/${video.id}/poster`, { method: 'DELETE' });
+      }
       if (review) {
         if (file) {
           setProgress(0);
@@ -108,6 +135,8 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
   );
 
   const fileName = file?.name ?? draft?.sourceName;
+  const customCover = cover ? coverPreview : coverRemoved ? null : draft?.hasCustomPoster ? draft.posterUrl : null;
+  const coverImage = customCover || previewFrame;
   return (
     <form className="upload-layout stack-form" method="post" onSubmit={submit}>
       <div className="upload-drop-column">
@@ -156,9 +185,17 @@ function Editor({ draft, legacy }: { draft?: VideoRecord; legacy?: Draft }) {
         <label><span>标签</span><input name="tags" maxLength={110} placeholder="用逗号分隔，最多 5 个" defaultValue={initial?.tags.join(', ')} disabled={busy} /></label>
         <label><span>系列名称（选填）</span><input name="seriesName" maxLength={120} placeholder="同一系列请填写同一个名称" defaultValue={draft?.seriesName ?? ''} disabled={busy} /></label>
         <label><span>第几集（选填）</span><input name="episodeNumber" type="number" min={1} max={9999} step={1} defaultValue={draft?.episodeNumber ?? ''} disabled={busy} /></label>
-        <div className="upload-field-row"><strong>首帧</strong><div className="cover-preview">
-          <span>{previewFrame ? <img src={previewFrame} alt="所选视频的首帧" /> : <ImageIcon size={20} aria-hidden="true" />}</span>
-          <p className="upload-helper">{previewFrame ? '本地视频首帧预览' : '选择文件后预览首帧'}</p>
+        <div className="upload-field-row"><strong>封面</strong><div>
+          <div className="cover-preview">
+            <span>{coverImage ? <img src={coverImage} alt="封面预览" /> : <ImageIcon size={20} aria-hidden="true" />}</span>
+            <p className="upload-helper">{customCover ? '自定义封面' : '未选择时使用视频第一个有画面的帧'}</p>
+          </div>
+          <label><span>选择自定义封面（选填）</span>
+            <input type="file" aria-label="选择自定义封面" accept="image/jpeg,image/png,image/webp"
+              disabled={busy} onChange={(event) => { chooseCover(event.target.files?.[0]); event.target.value = ''; }} />
+          </label>
+          {(cover || customCover) && <button type="button" className="button button-subtle" disabled={busy}
+            onClick={() => { setCover(undefined); setCoverPreview(''); setCoverRemoved(true); }}>移除封面</button>}
         </div></div>
         <div className="upload-field-row"><strong>可见性</strong><div className="upload-visibility"><span aria-hidden="true" />审核后公开</div></div>
         {!loading && !user && <p className="upload-helper">{error || '登录后可保存草稿或提交审核。'} <Link className="text-link" href="/login">去登录</Link></p>}

@@ -5,11 +5,82 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:soraplay_mobile/core/api_client.dart';
 import 'package:soraplay_mobile/main.dart';
+import 'package:soraplay_mobile/models/account.dart';
+import 'package:soraplay_mobile/models/inbox.dart';
+import 'package:soraplay_mobile/providers/session_controller.dart';
+import 'package:soraplay_mobile/router/app_shell.dart';
 import 'package:soraplay_mobile/models/video_playback.dart';
 import 'package:soraplay_mobile/models/video_summary.dart';
 import 'package:soraplay_mobile/services/soraplay_service.dart';
 
 void main() {
+  testWidgets('Push updates both badges, inbox and open conversation',
+      (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final service = _MessageService();
+    final session = SessionController(service);
+    addTearDown(service.close);
+    addTearDown(session.dispose);
+    addTearDown(service.events.close);
+    await tester.pumpWidget(
+        MaterialApp(home: AppShell(service: service, session: session)));
+    await tester.pumpAndSettle();
+    expect(service.events.hasListener, isFalse);
+    session.value = const Account(
+        uid: '1', name: '用户', bio: '', following: 0, followers: 0);
+    await tester.pumpAndSettle();
+    expect(service.events.hasListener, isTrue);
+    service.receive();
+    await tester.pumpAndSettle();
+    for (final parent in [AppBar, NavigationBar]) {
+      expect(find.descendant(of: find.byType(parent), matching: find.text('1')),
+          findsWidgets);
+    }
+    await tester.tap(find.byTooltip('查看消息'));
+    await tester.pumpAndSettle();
+    expect(find.text('消息1'), findsOneWidget);
+    service.receive();
+    await tester.pumpAndSettle();
+    expect(find.text('消息2'), findsOneWidget);
+    expect(find.byIcon(Icons.circle), findsOneWidget);
+    await tester.tap(find.text('消息2'));
+    await tester.pumpAndSettle();
+    expect(service.count, 0);
+    service.receive();
+    await tester.pumpAndSettle();
+    expect(find.text('消息3'), findsOneWidget);
+    expect(service.count, 0);
+    expect(find.byType(CircleAvatar), findsWidgets);
+    await tester.tap(find.byTooltip('更多功能'));
+    await tester.pumpAndSettle();
+    for (final label in ['图片', '视频', '位置']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.byTooltip('语音输入'));
+    await tester.pumpAndSettle();
+    expect(find.text('按住说话'), findsOneWidget);
+    await tester.longPress(find.text('消息3'));
+    await tester.pumpAndSettle();
+    expect(find.text('转发'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.circle), findsNothing);
+    await tester.tap(find.text('首页'));
+    await tester.pumpAndSettle();
+    service.receive();
+    await tester.pumpAndSettle();
+    service.count = 0;
+    service.events.add('direct-messages-read');
+    await tester.pumpAndSettle();
+    expect(find.text('1'), findsNothing);
+    session.value = null;
+    await tester.pumpAndSettle();
+    expect(service.events.hasListener, isFalse);
+  });
+
   testWidgets('Shows the SoraPlay feed and opens sign-in from Messages',
       (tester) async {
     final service = _TestService();
@@ -34,6 +105,36 @@ void main() {
     expect(find.text('手机号'), findsOneWidget);
   });
 
+  testWidgets('Search from Discover matches UID fragments on a narrow screen',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = _TestService();
+    addTearDown(service.close);
+    await tester.pumpWidget(SoraPlayApp(service: service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发现'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索视频、昵称或 UID'));
+    await tester.pumpAndSettle();
+    expect(find.text('发现'), findsNothing);
+    await tester.enterText(find.byType(TextField), '1');
+    await tester.tap(find.text('用户'));
+    await tester.pumpAndSettle();
+    expect(service.keyword, '1');
+    expect(find.textContaining('UID 000000011'), findsOneWidget);
+    await tester.tap(find.text('筛选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仅 UID'));
+    await tester.pumpAndSettle();
+    expect(service.match, 'uid');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('发现'), findsWidgets);
+  });
+
   testWidgets('Opens search from Home and applies a server category filter',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -45,18 +146,27 @@ void main() {
     await tester.pumpWidget(SoraPlayApp(service: service));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('搜索视频、作者或分区'));
+    await tester.tap(find.text('搜索视频、昵称或 UID'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '测试');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
 
     expect(service.keyword, '测试');
-    expect(find.text('搜索结果'), findsOneWidget);
+    await tester.tap(find.text('筛选'));
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '动画'));
+    final year = DateTime.now().toUtc().add(const Duration(hours: 8)).year;
+    expect(tester.getCenter(find.text('全部年份')).dy,
+        tester.getCenter(find.text((year - 9).toString())).dy);
+    await tester.drag(find.text('全部年份'), const Offset(-850, 0));
+    await tester.pumpAndSettle();
+    expect(find.text((year - 9).toString()).hitTestable(), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, '动漫'));
     await tester.pumpAndSettle();
     expect(service.category, 'animation');
+    await tester.tap(find.text('筛选'));
+    await tester.pumpAndSettle();
     expect(find.text('测试视频'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -305,6 +415,11 @@ class _TestService extends SoraPlayService {
       : super(ApiClient(Uri.parse('https://example.test'), dio: dio));
 
   final List<VideoSummary> films;
+  @override
+  Stream<String> messageEvents() => StreamController<String>().stream;
+
+  @override
+  Future<int> unreadMessages() async => 0;
   Future<List<VideoSummary>>? nextVideos;
   String? openFilmRequest;
 
@@ -327,6 +442,26 @@ class _TestService extends SoraPlayService {
   Future<List<({String slug, String label})>> categories() async =>
       [(slug: 'animation', label: '动画')];
 
+  String match = '';
+  @override
+  Future<({List<SearchUser> items, int total})> searchUsers(
+      String keyword, String match, int page) async {
+    this.match = match;
+    this.keyword = keyword;
+    return (
+      items: [const SearchUser('000000011', 'Test', null, 3, false, '')],
+      total: 1
+    );
+  }
+
+  @override
+  Future<({SearchUser user, List<VideoSummary> videos})?> exactUser(
+          String keyword) async =>
+      null;
+  @override
+  Future<({List<VideoSummary> items, int total})> searchCatalog(
+          String query, Map<String, String> filters, int page) =>
+      searchVideos(keyword: query, category: filters['category'], page: page);
   @override
   Future<({List<VideoSummary> items, int total})> searchVideos({
     String keyword = '',
@@ -352,6 +487,52 @@ class _TestService extends SoraPlayService {
           poster: null,
         ),
       ];
+}
+
+class _MessageService extends _TestService {
+  final events = StreamController<String>.broadcast();
+  int count = 0;
+  int number = 0;
+  void receive() {
+    number++;
+    count++;
+    events.add('message');
+  }
+
+  DirectMessage get latest => DirectMessage(
+      id: '$number',
+      senderUid: '2',
+      body: '消息$number',
+      timestamp: DateTime(2026));
+
+  @override
+  Stream<String> messageEvents() => events.stream;
+
+  @override
+  Future<int> unreadMessages() async => count;
+
+  @override
+  Future<({List<InboxConversation> items, bool hasMore})> conversations(
+          int page) async =>
+      (
+        items: [
+          InboxConversation(
+              peer: const ChatPeer(uid: '2', name: '朋友'),
+              latest: latest,
+              unread: count)
+        ],
+        hasMore: false
+      );
+
+  @override
+  Future<({List<DirectMessage> items, bool hasMore})> conversation(
+          String uid, int page) async =>
+      (items: [latest], hasMore: false);
+
+  @override
+  Future<void> readConversation(String uid, String messageId) async {
+    if (messageId == latest.id) count = 0;
+  }
 }
 
 const _openFilm = VideoSummary(

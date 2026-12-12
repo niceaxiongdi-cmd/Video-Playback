@@ -12,10 +12,12 @@ import 'video_tile.dart';
 class VideoFeed extends StatefulWidget {
   const VideoFeed({
     super.key,
+    required this.openSearch,
     required this.service,
     this.openDiscover,
   });
 
+  final VoidCallback openSearch;
   final SoraPlayService service;
   final VoidCallback? openDiscover;
 
@@ -24,11 +26,10 @@ class VideoFeed extends StatefulWidget {
 }
 
 class _VideoFeedState extends State<VideoFeed> {
-  final search = TextEditingController();
   late Future<List<VideoSummary>> videos;
   late Future<List<({String slug, String label})>> categories;
   String? category;
-  String keyword = '';
+
   String sort = 'published';
   int page = 1;
   int total = 0;
@@ -44,12 +45,6 @@ class _VideoFeedState extends State<VideoFeed> {
     super.initState();
     categories = _categories();
     videos = _firstPage();
-  }
-
-  @override
-  void dispose() {
-    search.dispose();
-    super.dispose();
   }
 
   Future<T> _feedRequest<T>(Future<T> request) => request.timeout(
@@ -72,7 +67,6 @@ class _VideoFeedState extends State<VideoFeed> {
       return [...lists[0], ...lists[1]];
     }
     final result = await _feedRequest(widget.service.searchVideos(
-      keyword: keyword,
       category: category,
       sort: sort,
     ));
@@ -114,7 +108,6 @@ class _VideoFeedState extends State<VideoFeed> {
     setState(() => loadingMore = true);
     try {
       final next = await _feedRequest(widget.service.searchVideos(
-        keyword: keyword,
         category: category,
         sort: sort,
         page: page + 1,
@@ -136,12 +129,6 @@ class _VideoFeedState extends State<VideoFeed> {
     }
   }
 
-  void _submitSearch(String value) {
-    FocusScope.of(context).unfocus();
-    keyword = value.trim();
-    _load();
-  }
-
   void _openVideo(VideoSummary video) =>
       Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (context) =>
@@ -161,9 +148,7 @@ class _VideoFeedState extends State<VideoFeed> {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
                   sliver: SliverToBoxAdapter(
-                    child: discover
-                        ? _searchField()
-                        : _HomeSearch(onTap: widget.openDiscover!),
+                    child: _HomeSearch(onTap: widget.openSearch),
                   ),
                 ),
                 if (!discover)
@@ -181,33 +166,6 @@ class _VideoFeedState extends State<VideoFeed> {
               ],
             ),
           ),
-        ),
-      );
-
-  Widget _searchField() => ValueListenableBuilder(
-        valueListenable: search,
-        builder: (context, value, _) => TextField(
-          controller: search,
-          decoration: InputDecoration(
-            prefixIcon: IconButton(
-              tooltip: '搜索',
-              onPressed: () => _submitSearch(search.text),
-              icon: const Icon(Icons.search_rounded),
-            ),
-            suffixIcon: value.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: '清除搜索词',
-                    onPressed: () {
-                      search.clear();
-                      _submitSearch('');
-                    },
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-            hintText: '搜索视频、作者或分区',
-          ),
-          textInputAction: TextInputAction.search,
-          onSubmitted: _submitSearch,
         ),
       );
 
@@ -262,11 +220,7 @@ class _VideoFeedState extends State<VideoFeed> {
                 children: [
                   Expanded(
                     child: Text(
-                      !discover
-                          ? '热门推荐'
-                          : keyword.isNotEmpty
-                              ? '搜索结果'
-                              : '最新发布',
+                      !discover ? '热门推荐' : '最新发布',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -318,11 +272,10 @@ class _VideoFeedState extends State<VideoFeed> {
               ),
             )
           else if (items.isEmpty)
-            SliverToBoxAdapter(
+            const SliverToBoxAdapter(
               child: PageStatus(
                 icon: Icons.video_library_outlined,
-                title: keyword.isEmpty ? '暂无视频' : '没有找到匹配的视频',
-                detail: keyword.isEmpty ? null : '试试其他关键词或分区。',
+                title: '暂无视频',
               ),
             )
           else if (discover)
@@ -395,7 +348,8 @@ class _HomeSearch extends StatelessWidget {
                 Icon(Icons.search_rounded, color: soraPink, size: 22),
                 SizedBox(width: 10),
                 Flexible(
-                  child: Text('搜索视频、作者或分区', style: TextStyle(color: soraMuted)),
+                  child:
+                      Text('搜索视频、昵称或 UID', style: TextStyle(color: soraMuted)),
                 ),
               ],
             ),

@@ -275,7 +275,9 @@ function ChatThread({ uid, self }: { uid: string; self: string }) {
       {!thread.length && peer && <p className="muted">还没有聊天记录。</p>}
       {thread.map((msg) => <div key={msg.id} className={styles.bubble} data-own={msg.sender.uid === self}>
         <time dateTime={msg.createdAt}>{formatter.format(new Date(msg.createdAt))}</time>
-        <p>{msg.body}{msg.cinemaPath && <> · <Link className="text-link" href={msg.cinemaPath}>进入影院</Link></>}</p>
+        <p>{['[语音]', '[图片]', '[视频]'].includes(msg.body)
+          ? <a className="text-link" href={`/api/messages/attachment/${msg.id}`} download>{msg.body} 下载</a>
+          : msg.body}{msg.cinemaPath && <> · <Link className="text-link" href={msg.cinemaPath}>进入影院</Link></>}</p>
       </div>)}
     </div>
     <form className={styles.composer} method="post" onSubmit={submit}>

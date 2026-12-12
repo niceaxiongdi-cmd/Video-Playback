@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../features/discover/discover_screen.dart';
+import '../features/discover/search_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/messages/messages_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/upload/upload_screen.dart';
 import '../providers/session_controller.dart';
+import '../providers/inbox_controller.dart';
 import '../services/soraplay_service.dart';
 
 class AppShell extends StatefulWidget {
@@ -22,6 +24,30 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int selected = 0;
   final visited = {0};
+  late final inbox = InboxController(widget.service, widget.session);
+
+  @override
+  void dispose() {
+    inbox.dispose();
+    super.dispose();
+  }
+
+  Widget _messageIcon(Icon icon) => ValueListenableBuilder<int>(
+        valueListenable: inbox.unread,
+        child: icon,
+        builder: (context, count, child) => Badge(
+          isLabelVisible: count > 0,
+          backgroundColor: const Color(0xffd62042),
+          textColor: Colors.white,
+          label: Text(count > 99 ? '99+' : '$count'),
+          child: child,
+        ),
+      );
+
+  void _openSearch() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) =>
+            SearchScreen(service: widget.service, session: widget.session),
+      ));
 
   void _select(int index) => setState(() {
         selected = index;
@@ -32,14 +58,18 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     const titles = ['SoraPlay', '发现', '视频投稿', '消息中心', '个人中心'];
     final pages = [
-      HomeScreen(service: widget.service, openDiscover: () => _select(1)),
-      DiscoverScreen(service: widget.service),
+      HomeScreen(
+          service: widget.service,
+          openSearch: _openSearch,
+          openDiscover: () => _select(1)),
+      DiscoverScreen(service: widget.service, openSearch: _openSearch),
       UploadScreen(
         service: widget.service,
         session: widget.session,
         openProfile: () => _select(4),
       ),
       MessagesScreen(
+        inbox: inbox,
         service: widget.service,
         session: widget.session,
         openProfile: () => _select(4),
@@ -68,7 +98,7 @@ class _AppShellState extends State<AppShell> {
             IconButton(
               tooltip: '查看消息',
               onPressed: () => _select(3),
-              icon: const Icon(Icons.notifications_outlined),
+              icon: _messageIcon(const Icon(Icons.notifications_outlined)),
             ),
           ],
         ],
@@ -91,24 +121,25 @@ class _AppShellState extends State<AppShell> {
         child: NavigationBar(
           selectedIndex: selected,
           onDestinationSelected: _select,
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
                 icon: Icon(Icons.home_outlined),
                 selectedIcon: Icon(Icons.home_rounded, color: soraPink),
                 label: '首页'),
-            NavigationDestination(
+            const NavigationDestination(
                 icon: Icon(Icons.explore_outlined),
                 selectedIcon: Icon(Icons.explore_rounded, color: soraPink),
                 label: '发现'),
-            NavigationDestination(
+            const NavigationDestination(
                 icon: Icon(Icons.add_circle_outline, color: soraPink),
                 selectedIcon: Icon(Icons.add_circle_rounded, color: soraPink),
                 label: '上传'),
             NavigationDestination(
-                icon: Icon(Icons.chat_bubble_outline),
-                selectedIcon: Icon(Icons.chat_bubble_rounded, color: soraPink),
+                icon: _messageIcon(const Icon(Icons.chat_bubble_outline)),
+                selectedIcon: _messageIcon(
+                    const Icon(Icons.chat_bubble_rounded, color: soraPink)),
                 label: '消息'),
-            NavigationDestination(
+            const NavigationDestination(
                 icon: Icon(Icons.person_outline),
                 selectedIcon: Icon(Icons.person_rounded, color: soraPink),
                 label: '我的'),

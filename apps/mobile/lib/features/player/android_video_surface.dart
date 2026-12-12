@@ -1,9 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/video_playback.dart';
@@ -55,7 +52,10 @@ class AndroidVideoSurface extends StatefulWidget {
 }
 
 class _AndroidVideoSurfaceState extends State<AndroidVideoSurface> {
+  static const registry = MethodChannel('soraplay/video');
   MethodChannel? channel;
+  int? textureId;
+  double aspectRatio = 16 / 9;
   Timer? timer;
   Timer? prepareDeadline;
   bool reading = false;
@@ -65,10 +65,34 @@ class _AndroidVideoSurfaceState extends State<AndroidVideoSurface> {
   void initState() {
     super.initState();
     prepareDeadline = Timer(const Duration(seconds: 20), _reportFailure);
+    unawaited(_createTexture());
   }
 
-  void _onCreated(int id) {
-    if (!mounted || terminalFailure) return;
+  Future<void> _createTexture() async {
+    final int? id;
+    try {
+      id = await registry.invokeMethod<int>('create', {
+        'url': widget.source.url.toString(),
+        'cookie': widget.source.headers['Cookie'],
+        'position': widget.position,
+        'playing': widget.playing,
+      });
+    } on PlatformException {
+      _reportFailure();
+      return;
+    } on MissingPluginException {
+      _reportFailure();
+      return;
+    }
+    if (id == null) {
+      _reportFailure();
+      return;
+    }
+    if (!mounted || terminalFailure) {
+      await registry.invokeMethod<void>('dispose', id);
+      return;
+    }
+    setState(() => textureId = id);
     final created = MethodChannel('soraplay/video/$id');
     channel = created;
     widget.controller._channel = created;
@@ -87,6 +111,11 @@ class _AndroidVideoSurfaceState extends State<AndroidVideoSurface> {
       final failed = status['failed'] == true;
       final ready = status['ready'] == true;
       if (failed || ready) prepareDeadline?.cancel();
+      final width = status['width'] as int? ?? 0;
+      final height = status['height'] as int? ?? 0;
+      if (width > 0 && height > 0 && aspectRatio != width / height) {
+        setState(() => aspectRatio = width / height);
+      }
       widget.onStatus((
         ready: ready,
         failed: failed,
@@ -130,36 +159,21 @@ class _AndroidVideoSurfaceState extends State<AndroidVideoSurface> {
     if (widget.controller._channel == channel) {
       widget.controller._channel = null;
     }
+    if (textureId != null) {
+      unawaited(registry.invokeMethod<void>('dispose', textureId));
+    }
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => PlatformViewLink(
-        viewType: 'soraplay/video',
-        surfaceFactory: (context, controller) => AndroidViewSurface(
-          controller: controller as AndroidViewController,
-          gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
-          hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-        ),
-        onCreatePlatformView: (params) {
-          final native = PlatformViewsService.initSurfaceAndroidView(
-            id: params.id,
-            viewType: 'soraplay/video',
-            layoutDirection: Directionality.of(context),
-            creationParams: {
-              'url': widget.source.url.toString(),
-              'cookie': widget.source.headers['Cookie'],
-              'position': widget.position,
-              'playing': widget.playing,
-            },
-            creationParamsCodec: const StandardMessageCodec(),
-            onFocus: () => params.onFocusChanged(true),
-          );
-          native.addOnPlatformViewCreatedListener(params.onPlatformViewCreated);
-          native.addOnPlatformViewCreatedListener(_onCreated);
-          unawaited(
-              native.create().catchError((Object error) => _reportFailure()));
-          return native;
-        },
-      );
+  Widget build(BuildContext context) {
+    final id = textureId;
+    if (id == null) return const SizedBox.expand();
+    return Center(
+      child: AspectRatio(
+        aspectRatio: aspectRatio,
+        child: Texture(textureId: id),
+      ),
+    );
+  }
 }

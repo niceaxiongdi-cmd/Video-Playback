@@ -32,6 +32,7 @@ class VideoPoster extends StatelessWidget {
     if (poster == null) return _placeholder;
     return Image.network(
       service.assetUrl(poster),
+      headers: service.posterHeaders(poster),
       fit: fit,
       frameBuilder: _showFrame,
       errorBuilder: (_, __, ___) => _placeholder,
@@ -45,7 +46,9 @@ class VideoPoster extends StatelessWidget {
       child: video.openFilm == null
           ? _networkPoster()
           : Image.asset(
-              'assets/open-film-covers/${video.id}.jpg',
+              video.id == 'spring-beyond'
+                  ? 'assets/sora-hero.webp'
+                  : 'assets/open-film-covers/${video.id}.jpg',
               fit: fit,
               frameBuilder: _showFrame,
               errorBuilder: (_, __, ___) => _networkPoster(),

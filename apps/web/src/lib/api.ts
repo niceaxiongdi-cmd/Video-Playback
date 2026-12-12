@@ -29,12 +29,15 @@ async function errorMessage(response: Response) {
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const { method = 'GET', body, signal } = options;
+  const binary = body instanceof Blob;
   const headers = new Headers();
   if (method !== 'GET') headers.set('X-Frame-Request', '1');
-  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (body !== undefined) headers.set('Content-Type', binary ? body.type : 'application/json');
   const send = async () => {
     try {
-      return await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal, cache: 'no-store' });
+      return await fetch(`/api${path}`, {
+        method, headers, body: binary ? body : body === undefined ? undefined : JSON.stringify(body), signal, cache: 'no-store',
+      });
     } catch {
       throw new Error('无法连接服务，请检查服务状态后重试。');
     }

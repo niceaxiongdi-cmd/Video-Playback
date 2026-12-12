@@ -46,7 +46,7 @@ export interface DirectMessage {
 }
 export type CinemaFriend = ChatUser & { retryAfterMs: number };
 export interface CinemaInvitationResult { sent: boolean; retryAfterMs: number }
-export interface Conversation { peer: ChatUser; latest: DirectMessage }
+export interface Conversation { peer: ChatUser; latest: DirectMessage; unread?: number }
 export interface FavoriteFolder { id: string; name: string; videoIds: string[] }
 export interface VideoReviewNotice {
   id: string;
