@@ -12,6 +12,7 @@ import java.io.File
 import java.io.IOException
 
 class MainActivity : FlutterActivity() {
+    private var cinema: CinemaAudio? = null
     private val chat by lazy { ChatMedia(this) }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
@@ -28,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private val players = mutableMapOf<Long, SoraVideoView>()
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        cinema?.close()
         chat.close()
         players.values.forEach { it.dispose() }
         players.clear()
@@ -37,6 +39,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        cinema = CinemaAudio(this, MethodChannel(messenger,"soraplay/cinema"))
         MethodChannel(messenger, "soraplay/chat").setMethodCallHandler(chat)
         MethodChannel(messenger, "soraplay/video").setMethodCallHandler { call, result ->
             when (call.method) {

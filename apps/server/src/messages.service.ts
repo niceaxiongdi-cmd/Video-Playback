@@ -127,6 +127,30 @@ export class MessagesService {
     return { items, page, hasMore: keys.length > pageSize };
   }
 
+  // Android records mono 16-bit PCM at 16 kHz with a 44-byte WAV header.
+  private readonly durations = new Map<string, number>();
+
+  private withDuration(item: DirectMessage, size: number): DirectMessage {
+    const seconds = Math.max(1, Math.round((size - 44) / 32000));
+    if (this.durations.size >= 2048) this.durations.delete(this.durations.keys().next().value!);
+    this.durations.set(item.id, seconds);
+    return { ...item, voiceSeconds: seconds };
+  }
+
+  private async voiceDuration(item: DirectMessage): Promise<DirectMessage> {
+    if (item.body !== '[语音]') return item;
+    const cached = this.durations.get(item.id);
+    if (cached) return { ...item, voiceSeconds: cached };
+    try {
+      const { storage, sourceBucket } = this.infrastructure;
+      const info = await storage.statObject(sourceBucket, 'messages/' + item.id);
+      return this.withDuration(item, info.size);
+    } catch {
+      // A missing recording must not block the rest of the conversation.
+      return item;
+    }
+  }
+
   async history(userId: string, uid: bigint, requestedPage?: string) {
     const { page, pageSize, skip } = pagination(requestedPage, undefined, 40);
     const peer = await this.db.user.findUnique({ where: { uid }, select: { id: true, ...chatUserSelection } });
@@ -134,7 +158,7 @@ export class MessagesService {
     const rows = await this.db.directMessage.findMany({ where: { OR: [
       { senderId: userId, recipientId: peer.id }, { senderId: peer.id, recipientId: userId },
     ] }, select, orderBy: newest, skip, take: pageSize + 1 });
-    return { peer: chatUser(peer), items: rows.slice(0, pageSize).reverse().map(message), page, hasMore: rows.length > pageSize };
+    return { peer: chatUser(peer), items: await Promise.all(rows.slice(0, pageSize).reverse().map(row => this.voiceDuration(message(row)))), page, hasMore: rows.length > pageSize };
   }
 
   async attachment(userId: string, id: string) {
@@ -142,7 +166,8 @@ export class MessagesService {
       where: { id, OR: [{ senderId: userId }, { recipientId: userId }] }, select: { body: true },
     });
     if (!allowed || !/^\[(图片|视频|语音)\]$/.test(allowed.body)) throw new NotFoundException('附件不存在。');
-    return this.infrastructure.storage.getObject(this.infrastructure.sourceBucket, 'messages/' + id);
+    const file = await this.infrastructure.storage.getObject(this.infrastructure.sourceBucket, 'messages/' + id);
+    return { file, voice: allowed.body === '[语音]' };
   }
 
   async upload(senderId: string, target: string, kind: string, request: IncomingMessage) {
@@ -184,7 +209,8 @@ export class MessagesService {
     await storage.putObject(sourceBucket, key, stream, length, { 'Content-Type': 'application/octet-stream' });
     try {
       const row = await this.db.directMessage.create({ data: { id, senderId, recipientId: recipient.id, body }, select });
-      return { message: message(row), recipientId: recipient.id };
+      const item = message(row);
+      return { message: kind === 'voice' ? this.withDuration(item, length) : item, recipientId: recipient.id };
     } catch (error) {
       await storage.removeObject(sourceBucket, key).catch(() => undefined);
       throw error;

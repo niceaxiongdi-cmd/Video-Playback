@@ -1,3 +1,4 @@
+import 'package:soraplay_mobile/features/messages/messages_screen.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -14,6 +15,22 @@ import 'package:soraplay_mobile/models/video_summary.dart';
 import 'package:soraplay_mobile/services/soraplay_service.dart';
 
 void main() {
+  testWidgets('Voice seconds remain visible while only the speaker animates',
+      (tester) async {
+    Widget voice(bool playing) => MaterialApp(
+        home: Scaffold(body: VoiceIndicator(playing: playing, seconds: 3)));
+    await tester.pumpWidget(voice(false));
+    expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget);
+    await tester.pumpWidget(voice(true));
+    expect(find.byIcon(Icons.volume_mute_rounded), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byIcon(Icons.volume_down_rounded), findsOneWidget);
+    expect(find.text('3 秒'), findsOneWidget);
+    await tester.pumpWidget(voice(false));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget);
+  });
+
   testWidgets('Push updates both badges, inbox and open conversation',
       (tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

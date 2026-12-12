@@ -85,6 +85,14 @@ internal class SoraVideoView(
                     if (ready && player.isPlaying) player.pause()
                     result.success(null)
                 }
+                "rate" -> {
+                    if (ready && android.os.Build.VERSION.SDK_INT >= 23) {
+                        val running = player.isPlaying
+                        player.playbackParams = player.playbackParams.setSpeed((call.arguments as Int) / 100f)
+                        if (!running) player.pause()
+                    }
+                    result.success(null)
+                }
                 "seek" -> {
                     val requested = call.arguments as? Int
                     if (!ready || requested == null) {

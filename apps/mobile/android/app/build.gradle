@@ -56,3 +56,14 @@ android {
 flutter {
     source = "../.."
 }
+
+// Compile the same WebRTC peer implementation as the web client.
+def voiceAssets = file("$buildDir/generated/cinemaAssets")
+android.sourceSets.main.assets.srcDir voiceAssets
+def buildVoice = tasks.register("buildCinemaVoice", Exec) {
+    def source = file("../../../web/src/lib/cinema-voice.ts")
+    inputs.files source, file("compile-voice.cjs")
+    outputs.file new File(voiceAssets, "cinema-voice.js")
+    commandLine "node", file("compile-voice.cjs"), source, voiceAssets
+}
+tasks.named("preBuild").configure { dependsOn buildVoice }

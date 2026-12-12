@@ -397,10 +397,14 @@ class _ThreadState extends State<_Thread> {
       cancel = false;
   int? pointer;
   String? playing, recognizing;
+  int playbackRequest = 0;
+  String? requestedVoice;
+  final measuredSeconds = <String, int>{};
 
   @override
   void dispose() {
     timer?.cancel();
+    playbackRequest++;
     if (playing != null || recording || starting || recognizing != null) {
       unawaited(native.invokeMethod<void>('stop'));
     }
@@ -587,12 +591,10 @@ class _ThreadState extends State<_Thread> {
         }
         return;
       }
-      if (playing == item.id) {
-        setState(() => playing = null);
-        await native.invokeMethod<void>('stop');
+      if (kind == 'voice') {
+        await playVoice(item);
         return;
       }
-      if (kind == 'voice') setState(() => playing = item.id);
       final file = await fileFor(item);
       if (!mounted) return;
       if (kind == 'image') {
@@ -616,13 +618,34 @@ class _ThreadState extends State<_Thread> {
                 ])));
       } else if (kind == 'video') {
         await native.invokeMethod<void>('video', file.path);
-      } else if (playing == item.id) {
-        await native.invokeMethod<void>('play', file.path);
       }
     } catch (e) {
       notice(e);
+    }
+  }
+
+  Future<void> playVoice(DirectMessage item) async {
+    final request = ++playbackRequest;
+    final stop = requestedVoice == item.id;
+    final active = playing != null;
+    requestedVoice = stop ? null : item.id;
+    setState(() => playing = null);
+    try {
+      if (active) await native.invokeMethod<void>('stopAudio');
+      if (stop || !mounted || request != playbackRequest) return;
+      final file = await fileFor(item);
+      final size = await file.length();
+      if (!mounted || request != playbackRequest) return;
+      setState(() {
+        measuredSeconds[item.id] = ((size - 44) / 32000).round().clamp(1, 66);
+        playing = item.id;
+      });
+      await native.invokeMethod<void>('play', file.path);
     } finally {
-      if (mounted && playing == item.id) setState(() => playing = null);
+      if (mounted && request == playbackRequest) {
+        requestedVoice = null;
+        setState(() => playing = null);
+      }
     }
   }
 
@@ -925,14 +948,9 @@ class _ThreadState extends State<_Thread> {
     }
     if (kind == 'voice') {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(playing == item.id ? Icons.stop_circle : Icons.volume_up_rounded,
-              color: soraPink),
-          const SizedBox(width: 8),
-          Text(playing == item.id ? '正在播放' : '语音消息'),
-        ]),
-        if (playing == item.id)
-          const SizedBox(width: 96, child: LinearProgressIndicator()),
+        VoiceIndicator(
+            playing: playing == item.id,
+            seconds: item.voiceSeconds ?? measuredSeconds[item.id]),
         if (recognizing == item.id) const Text('正在转文字…'),
         if (transcripts[item.id] != null) Text(transcripts[item.id]!)
       ]);
@@ -1119,4 +1137,60 @@ class _ThreadState extends State<_Thread> {
                     tool('位置', Icons.location_on_outlined, location)
                   ]))
           ])));
+}
+
+class VoiceIndicator extends StatefulWidget {
+  const VoiceIndicator(
+      {super.key, required this.playing, required this.seconds});
+  final bool playing;
+  final int? seconds;
+  @override
+  State<VoiceIndicator> createState() => _VoiceIndicatorState();
+}
+
+class _VoiceIndicatorState extends State<VoiceIndicator>
+    with SingleTickerProviderStateMixin {
+  late final pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 900));
+  @override
+  void initState() {
+    super.initState();
+    if (widget.playing) pulse.repeat();
+  }
+
+  @override
+  void didUpdateWidget(VoiceIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.playing == widget.playing) return;
+    if (widget.playing) {
+      pulse.repeat();
+    } else {
+      pulse.reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+      button: true,
+      label: widget.playing ? '停止播放' : '播放语音',
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        AnimatedBuilder(
+            animation: pulse,
+            builder: (_, __) => Icon(
+                !widget.playing || pulse.value >= 2 / 3
+                    ? Icons.volume_up_rounded
+                    : pulse.value >= 1 / 3
+                        ? Icons.volume_down_rounded
+                        : Icons.volume_mute_rounded,
+                color: soraPink)),
+        const SizedBox(width: 8),
+        Text(widget.seconds == null ? '语音' : '${widget.seconds} 秒',
+            style: const TextStyle(fontWeight: FontWeight.w600)),
+      ]));
 }

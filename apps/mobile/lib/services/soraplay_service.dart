@@ -10,6 +10,24 @@ class SoraPlayService {
   const SoraPlayService(this._api);
 
   final ApiClient _api;
+  static final _spring = <String, dynamic>{
+    'id': 'spring-beyond',
+    'title': '春之彼方',
+    'creator': 'SoraPlay 影像',
+    'description': '春风吹过堤岸，落樱飘进蔚蓝的天空。跟随镜头走进这支原创春日动画预告。',
+    'category': '动画',
+    'categorySlug': 'animation',
+    'tags': ['春日', '原创动画', '治愈', '番剧'],
+    'clip': '/media/sora-spring.webm',
+    'cover': '/media/sora-hero.webp',
+    'source': 'SoraPlay',
+    'credit': 'SoraPlay 影像',
+    'license': {'label': '原创'},
+    'qualities': [
+      for (final h in [360, 480, 720, 1080])
+        {'height': h, 'src': '/media/sora-spring-${h}p.webm'}
+    ],
+  };
 
   String assetUrl(String path) => _api.resolve(path).toString();
 
@@ -95,24 +113,7 @@ class SoraPlayService {
     final words = query.toLowerCase().split(RegExp(r'\s+'));
     final films = await _api.get('/api/videos/open-films') as List;
     final catalog = <Map<String, dynamic>>[
-      {
-        'id': 'spring-beyond',
-        'title': '春之彼方',
-        'creator': 'SoraPlay 影像',
-        'description': '春风吹过堤岸，落樱飘进蔚蓝的天空。跟随镜头走进这支原创春日动画预告。',
-        'category': '动画',
-        'categorySlug': 'animation',
-        'tags': ['春日', '原创动画', '治愈', '番剧'],
-        'clip': '/media/sora-spring.webm',
-        'cover': '/media/sora-hero.webp',
-        'source': 'SoraPlay',
-        'credit': 'SoraPlay 影像',
-        'license': {'label': '原创'},
-        'qualities': [
-          for (final h in [360, 480, 720, 1080])
-            {'height': h, 'src': '/media/sora-spring-${h}p.webm'}
-        ],
-      },
+      _spring,
       ...films.cast<Map<String, dynamic>>()
     ];
     final samples = catalog.where((film) {
@@ -304,10 +305,36 @@ class SoraPlayService {
   Future<DirectMessage> sendDirectMessage(String uid, String body) async =>
       DirectMessage.fromJson(await _api.sendDirectMessage(uid, body));
 
+  Future<WebSocket> cinemaSocket(String id, HttpClient transport) =>
+      _api.cinemaSocket(id, transport);
+
+  Future<String> createCinema(String videoId, int position) async {
+    final room = await _api.post('/api/cinema/rooms', data: {
+      'videoId': videoId,
+      'playback': {'playing': false, 'rate': 1, 'position': position / 1000}
+    });
+    return room['id'] as String;
+  }
+
+  Future<List<Map<String, dynamic>>> cinemaFriends(String id) async =>
+      (await _api.get('/api/cinema/rooms/$id/friends') as List)
+          .cast<Map<String, dynamic>>();
+
+  Future<int> inviteFriend(String id, String uid) async {
+    final result = await _api
+        .post('/api/cinema/rooms/$id/invitations', data: {'uid': uid});
+    return result['retryAfterMs'] as int;
+  }
+
   Future<VideoSummary> invitedVideo(String roomId) async {
     final room =
         await _api.get('/api/cinema/rooms/$roomId') as Map<String, dynamic>;
-    return video(room['videoId'] as String);
+    final id = room['videoId'] as String;
+    if (id == 'spring-beyond') return VideoSummary.fromOpenFilm(_spring);
+    if (id.startsWith('open-')) {
+      return (await openFilms()).firstWhere((film) => film.id == id);
+    }
+    return video(id);
   }
 
   List<VideoSummary> _videoList(dynamic body) => (body as List)

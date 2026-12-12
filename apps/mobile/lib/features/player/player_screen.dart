@@ -12,11 +12,15 @@ import '../../core/app_theme.dart';
 import '../../models/video_playback.dart';
 import '../../models/video_summary.dart';
 import '../../services/soraplay_service.dart';
+import '../watch_together/cinema_room.dart';
+import '../watch_together/cinema_chat.dart';
 import 'android_video_surface.dart';
 
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.video, required this.service});
+  const PlayerScreen(
+      {super.key, this.roomId, required this.video, required this.service});
 
+  final String? roomId;
   final VideoSummary video;
   final SoraPlayService service;
 
@@ -28,9 +32,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     with WidgetsBindingObserver {
   late VideoSummary video = widget.video;
   late String selectedId = video.id;
-  late final Future<List<VideoEpisode>> episodes = widget.video.openFilm == null
-      ? widget.service.episodes(widget.video.id)
-      : Future.value(const []);
+  late final Future<List<VideoEpisode>> episodes =
+      widget.video.openFilm == null && widget.roomId == null
+          ? widget.service.episodes(widget.video.id)
+          : Future.value(const []);
   Future<List<VideoSummary>>? recommendations;
   final controller = AndroidVideoController();
   VideoRenditions renditions = const VideoRenditions();
@@ -55,17 +60,103 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? controlsTimer;
   double? dragPosition;
 
+  CinemaRoom? room;
+  bool creating = false;
+  int appliedRate = 100;
+  Timer? driftCheck;
+  void notice(String text) {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  Future<void> createRoom() async {
+    if (creating) return;
+    setState(() => creating = true);
+    try {
+      final id = await widget.service.createCinema(video.id, status.position);
+      if (!mounted) return;
+      await _command('pause');
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) =>
+              PlayerScreen(video: video, service: widget.service, roomId: id)));
+    } catch (e) {
+      notice(e.toString());
+    } finally {
+      if (mounted) setState(() => creating = false);
+    }
+  }
+
+  void syncRoom({bool drift = false}) {
+    final r = room;
+    if (!mounted ||
+        !inForeground ||
+        r == null ||
+        !r.connected ||
+        r.playback == null ||
+        !status.ready ||
+        dragPosition != null) return;
+    final target = r.position.clamp(0, status.duration);
+    final ended = status.duration > 0 && target >= status.duration;
+    final rate = (r.rate * 100).round();
+    if (rate != appliedRate) {
+      appliedRate = rate;
+      unawaited(_command('rate', rate));
+    }
+    if ((target - status.position).abs() > (drift ? 1400 : 350)) {
+      unawaited(_command('seek', target));
+    }
+    if (ended && r.playing && r.host) r.seek(status.duration, play: false);
+    final run = r.playing && !ended;
+    if (run != status.playing) unawaited(_command(run ? 'play' : 'pause'));
+  }
+
+  void togglePlay() {
+    final r = room;
+    if (r == null) {
+      _command(status.playing ? 'pause' : 'play');
+      return;
+    }
+    if (!status.playing &&
+        status.duration > 0 &&
+        r.position >= status.duration) {
+      if (r.host) {
+        r.seek(0, play: true);
+      } else {
+        notice('请房主重新播放');
+      }
+      return;
+    }
+    r.send({'type': 'set-playing', 'playing': !status.playing});
+  }
+
   bool get isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.roomId != null) {
+      room = CinemaRoom(widget.service, widget.roomId!, syncRoom, notice);
+      room!.addListener(_roomUpdated);
+      room!.connect();
+      driftCheck = Timer.periodic(
+          const Duration(seconds: 4), (_) => syncRoom(drift: true));
+    }
     _openVideo(selectedId);
+  }
+
+  void _roomUpdated() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    driftCheck?.cancel();
+    room?.dispose();
     controlsTimer?.cancel();
     if (orientationOverridden) {
       unawaited(SystemChrome.setPreferredOrientations(const []));
@@ -81,6 +172,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     inForeground = state == AppLifecycleState.resumed;
     if (!inForeground) unawaited(_command('pause'));
+    if (state == AppLifecycleState.paused) room?.leaveVoice();
+    if (inForeground) syncRoom();
   }
 
   Future<void> _openVideo(String id) async {
@@ -119,11 +212,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         video = details;
         renditions = available;
         loadingDetails = false;
-        recommendations = (film == null
-                ? widget.service.recommendations(id)
-                : widget.service.openFilms().then(
-                    (films) => films.where((item) => item.id != id).toList()))
-            .catchError((Object _) => <VideoSummary>[]);
+        recommendations = room != null
+            ? null
+            : (film == null
+                    ? widget.service.recommendations(id)
+                    : widget.service.openFilms().then((films) =>
+                        films.where((item) => item.id != id).toList()))
+                .catchError((Object _) => <VideoSummary>[]);
         if (isAndroid) _loadSource(position: 0, playing: false);
       });
     } catch (error) {
@@ -232,6 +327,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _onStatus(PlaybackStatus next, int currentRevision) {
     if (!mounted || revision != currentRevision || status == next) return;
+    final becameReady = next.ready && !status.ready;
     if (!inForeground && next.playing) unawaited(_command('pause'));
     if (next.playing != status.playing) controlsTimer?.cancel();
     setState(() {
@@ -244,6 +340,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       status = next;
     });
+    if (becameReady) {
+      appliedRate = 100;
+      syncRoom();
+    }
   }
 
   void _scheduleControlsHide() {
@@ -273,6 +373,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (fullscreen == enabled) return;
     setState(() {
       fullscreen = enabled;
+      FocusScope.of(context).unfocus();
+      room?.fullscreen = enabled;
+      room?.overlays.clear();
       controlsVisible = true;
       qualityMenuOpen = false;
     });
@@ -309,7 +412,27 @@ class _PlayerScreenState extends State<PlayerScreen>
         },
         child: Scaffold(
           backgroundColor: fullscreen ? Colors.black : null,
-          appBar: fullscreen ? null : AppBar(title: const Text('视频')),
+          appBar: fullscreen
+              ? null
+              : AppBar(
+                  titleSpacing: room == null ? null : 0,
+                  title: room == null
+                      ? const Text('视频')
+                      : Text(video.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 17)),
+                  actions: [
+                    if (room != null)
+                      CinemaActions(room: room!)
+                    else
+                      TextButton.icon(
+                          onPressed:
+                              creating || loadingDetails ? null : createRoom,
+                          icon: const Icon(Icons.groups_outlined),
+                          label: const Text('一起看'))
+                  ],
+                ),
           body: SafeArea(
             top: false,
             bottom: !fullscreen,
@@ -319,11 +442,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                 final available = constraints.maxHeight;
                 final panelHeight = fullscreen
                     ? available
-                    : math.min(width * 9 / 16, available * .65);
+                    : math.min(width * 9 / 16,
+                        available * (room == null ? 0.65 : 0.52));
                 return Column(
                   children: [
                     SizedBox(height: panelHeight, child: _buildPanel()),
-                    if (!fullscreen)
+                    if (!fullscreen && room != null)
+                      Expanded(child: CinemaChat(room: room!)),
+                    if (!fullscreen && room == null)
                       Expanded(
                         child: ListView(
                           key: ValueKey(selectedId),
@@ -392,6 +518,8 @@ class _PlayerScreenState extends State<PlayerScreen>
               behavior: HitTestBehavior.opaque,
               child: _buildPicture(),
             ),
+            if (fullscreen && room != null && room!.danmaku)
+              CinemaDanmaku(room: room!),
             if (isAndroid)
               Positioned(
                 left: 0,
@@ -429,7 +557,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Widget _buildControls() {
     final duration = math.max(1, status.duration).toDouble();
-    final canSeek = status.ready && status.duration > 0;
+    final canSeek =
+        status.ready && status.duration > 0 && (room == null || room!.host);
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -446,9 +575,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               color: Colors.white,
               disabledColor: Colors.white38,
               tooltip: status.playing ? '暂停' : '播放',
-              onPressed: status.ready
-                  ? () => _command(status.playing ? 'pause' : 'play')
-                  : null,
+              onPressed: status.ready ? togglePlay : null,
               icon: Icon(status.playing ? Icons.pause : Icons.play_arrow),
             ),
             Expanded(
@@ -462,7 +589,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                     : null,
                 onChangeEnd: canSeek
                     ? (value) {
-                        unawaited(_command('seek', value.round()));
+                        if (room == null) {
+                          unawaited(_command('seek', value.round()));
+                        } else {
+                          room!.seek(value.round());
+                        }
                         setState(() => dragPosition = null);
                         _scheduleControlsHide();
                       }
@@ -479,6 +610,29 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               ),
             ),
+            if (fullscreen && room != null)
+              IconButton(
+                  tooltip: room!.danmaku ? '关闭弹幕' : '开启弹幕',
+                  onPressed: () => setState(() {
+                        room!.danmaku = !room!.danmaku;
+                        room!.overlays.clear();
+                      }),
+                  icon: Icon(
+                      room!.danmaku ? Icons.subtitles : Icons.subtitles_off,
+                      color: Colors.white)),
+            if (fullscreen && room?.host == true)
+              PopupMenuButton<double>(
+                  tooltip: '倍速',
+                  onSelected: (speed) =>
+                      room!.seek(status.position, speed: speed),
+                  itemBuilder: (_) => [
+                        for (final v in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
+                          PopupMenuItem(value: v, child: Text('${v}x'))
+                      ],
+                  child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text('${room!.rate}x',
+                          style: const TextStyle(color: Colors.white)))),
             TapRegion(
               groupId: qualityRegion,
               child: Tooltip(

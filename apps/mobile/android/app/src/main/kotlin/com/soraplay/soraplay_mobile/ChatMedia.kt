@@ -60,6 +60,7 @@ class ChatMedia(private val host: Activity): MethodChannel.MethodCallHandler {
                 "finish" -> result.success(finish()?.path)
                 "cancel" -> { finish()?.delete(); result.success(null) }
                 "play" -> play(call.arguments as String, result)
+                "stopAudio" -> { stopAudio(); result.success(null) }
                 "stop" -> { stop(); result.success(null) }
                 "video" -> { showVideo(call.arguments as String); result.success(null) }
                 "transcribe" -> transcribe(File(call.arguments as String), result)

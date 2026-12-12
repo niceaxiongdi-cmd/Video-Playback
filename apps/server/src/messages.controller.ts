@@ -23,8 +23,8 @@ export class MessagesController {
   @Header('X-Content-Type-Options', 'nosniff')
   async attachment(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
     const viewer = await this.auth.requireAccount(request);
-    const file = await this.messages.attachment(viewer.id, id);
-    return new StreamableFile(file, { type: 'application/octet-stream', disposition: 'attachment' });
+    const { file, voice } = await this.messages.attachment(viewer.id, id);
+    return new StreamableFile(file, voice ? { type: 'audio/wav', disposition: 'inline' } : { type: 'application/octet-stream', disposition: 'attachment' });
   }
 
   @Get('reviews')

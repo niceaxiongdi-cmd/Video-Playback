@@ -103,11 +103,18 @@ class ApiClient {
     }
   }
 
-  Future<WebSocket> _openMessageSocket(HttpClient transport) async {
+  Future<WebSocket> cinemaSocket(String roomId, HttpClient transport) =>
+      _openMessageSocket(transport, roomId: roomId);
+
+  Future<WebSocket> _openMessageSocket(HttpClient transport,
+      {String? roomId}) async {
     await get('/api/auth/me');
     final cookie = _sessionCookieHeader;
     if (cookie.isEmpty) throw const ApiException('请重新登录后查看消息。');
-    final endpoint = resolve('/api/messages/socket').replace(
+    final endpoint = resolve(roomId == null
+            ? '/api/messages/socket'
+            : '/api/cinema/socket?room=${Uri.encodeQueryComponent(roomId)}')
+        .replace(
       scheme: baseUrl.scheme == 'https' ? 'wss' : 'ws',
     );
     return WebSocket.connect(

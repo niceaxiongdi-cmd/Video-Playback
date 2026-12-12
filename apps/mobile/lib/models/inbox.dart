@@ -18,6 +18,7 @@ class DirectMessage {
     required this.senderUid,
     required this.body,
     required this.timestamp,
+    this.voiceSeconds,
     this.cinemaPath,
   });
 
@@ -26,6 +27,7 @@ class DirectMessage {
         senderUid: json['sender']['uid'] as String,
         body: json['body'] as String,
         timestamp: DateTime.parse(json['createdAt'] as String).toLocal(),
+        voiceSeconds: json['voiceSeconds'] as int?,
         cinemaPath: json['cinemaPath'] as String?,
       );
 
@@ -33,6 +35,7 @@ class DirectMessage {
   final String senderUid;
   final String body;
   final DateTime timestamp;
+  final int? voiceSeconds;
   final String? cinemaPath;
 }
 

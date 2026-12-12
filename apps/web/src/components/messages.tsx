@@ -181,9 +181,75 @@ function merge(before: DirectMessage[], after: DirectMessage[]) {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
+function VoiceBubble({ message, current }: {
+  message: DirectMessage;
+  current: { current: HTMLAudioElement | null };
+}) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [seconds, setSeconds] = useState(message.voiceSeconds);
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const player = audio.current;
+    return () => {
+      player?.pause();
+      if (current.current === player) current.current = null;
+    };
+  }, [current]);
+
+  function toggle() {
+    const player = audio.current;
+    if (!player) return;
+    const previous = current.current;
+    if (previous) {
+      previous.pause();
+      previous.currentTime = 0;
+      current.current = null;
+      if (previous === player) return;
+    }
+    if (player.error) player.load();
+    setFailed(false);
+    current.current = player;
+    void player.play().catch(() => {
+      if (current.current === player) {
+        current.current = null;
+        setPlaying(false);
+        setFailed(true);
+      }
+    });
+  }
+
+  return <>
+    <audio ref={audio} src={`/api/messages/attachment/${message.id}`} preload={seconds ? 'none' : 'metadata'}
+      onLoadedMetadata={(event) => {
+        const length = event.currentTarget.duration;
+        if (Number.isFinite(length)) setSeconds(Math.max(1, Math.round(length)));
+      }}
+      onPlaying={() => setPlaying(true)} onWaiting={() => setPlaying(false)}
+      onPause={() => setPlaying(false)}
+      onEnded={() => {
+        if (current.current === audio.current) current.current = null;
+        setPlaying(false);
+      }} />
+    <button type="button" className={styles.voice} onClick={toggle} data-playing={playing}
+      aria-label={`${playing ? '停止' : '播放'}语音${seconds ? '，' + seconds + ' 秒' : ''}`}>
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M3 9h4l5-4v14l-5-4H3z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
+        <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+          <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+        </g>
+      </svg>
+      {seconds ? `${seconds} 秒` : '语音'}{failed && ' · 重试'}
+    </button>
+  </>;
+}
+
 function ChatThread({ uid, self }: { uid: string; self: string }) {
   const { connected, subscribe, send, refreshDirectMessages } = useMessageConnection();
   const [peer, setPeer] = useState<ChatUser>();
+  const activeVoice = useRef<HTMLAudioElement | null>(null);
   const [thread, setThread] = useState<DirectMessage[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -275,7 +341,8 @@ function ChatThread({ uid, self }: { uid: string; self: string }) {
       {!thread.length && peer && <p className="muted">还没有聊天记录。</p>}
       {thread.map((msg) => <div key={msg.id} className={styles.bubble} data-own={msg.sender.uid === self}>
         <time dateTime={msg.createdAt}>{formatter.format(new Date(msg.createdAt))}</time>
-        <p>{['[语音]', '[图片]', '[视频]'].includes(msg.body)
+        <p>{msg.body === '[语音]' ? <VoiceBubble message={msg} current={activeVoice} />
+          : ['[图片]', '[视频]'].includes(msg.body)
           ? <a className="text-link" href={`/api/messages/attachment/${msg.id}`} download>{msg.body} 下载</a>
           : msg.body}{msg.cinemaPath && <> · <Link className="text-link" href={msg.cinemaPath}>进入影院</Link></>}</p>
       </div>)}

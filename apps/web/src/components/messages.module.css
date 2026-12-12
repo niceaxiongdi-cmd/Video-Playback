@@ -46,3 +46,29 @@
   .sidebar ul { max-height: 180px; }
   .thread { height: 67vh; }
 }
+
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 70px;
+  padding: 9px 13px;
+  margin: -9px -13px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.voice svg { color: var(--pink, #e26999); }
+.voice[data-playing='true'] g path { animation: voiceWave 900ms steps(1) infinite; }
+.voice[data-playing='true'] g path:last-child { animation-name: voiceOuterWave; }
+@keyframes voiceWave { 0% { opacity: 0; } 33% { opacity: 1; } }
+@keyframes voiceOuterWave { 0% { opacity: 0; } 66% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .voice[data-playing='true'] g path { animation: none; }
+  .voice[data-playing='true'] { color: var(--pink, #e26999); }
+}

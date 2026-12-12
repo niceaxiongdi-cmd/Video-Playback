@@ -37,6 +37,7 @@ export interface ConnectionPage extends PageResult<PublicUser> { hidden: boolean
 
 export type ChatUser = Pick<PublicUser, 'uid' | 'displayName' | 'avatarUrl'>;
 export interface DirectMessage {
+  voiceSeconds?: number;
   id: string;
   sender: ChatUser;
   recipient: ChatUser;
