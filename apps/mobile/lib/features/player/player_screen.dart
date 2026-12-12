@@ -1,0 +1,688 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../common/video_poster.dart';
+import '../../common/video_tile.dart';
+import '../../core/api_client.dart';
+import '../../core/app_theme.dart';
+import '../../models/video_playback.dart';
+import '../../models/video_summary.dart';
+import '../../services/soraplay_service.dart';
+import 'android_video_surface.dart';
+
+class PlayerScreen extends StatefulWidget {
+  const PlayerScreen({super.key, required this.video, required this.service});
+
+  final VideoSummary video;
+  final SoraPlayService service;
+
+  @override
+  State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver {
+  late VideoSummary video = widget.video;
+  late String selectedId = video.id;
+  late final Future<List<VideoEpisode>> episodes = widget.video.openFilm == null
+      ? widget.service.episodes(widget.video.id)
+      : Future.value(const []);
+  Future<List<VideoSummary>>? recommendations;
+  final controller = AndroidVideoController();
+  VideoRenditions renditions = const VideoRenditions();
+  PlaybackStatus status = idlePlayback;
+  PlaybackSource? source;
+  Object? sourceError;
+  Object? loadError;
+  int? quality;
+  int revision = 0;
+  int videoRequest = 0;
+  int resumePosition = 0;
+  bool resumePlaying = false;
+  bool loadingDetails = true;
+  bool preparingSource = false;
+  bool refreshingQualities = false;
+  bool fullscreen = false;
+  bool orientationOverridden = false;
+  bool inForeground = true;
+  bool controlsVisible = true;
+  bool qualityMenuOpen = false;
+  final qualityRegion = Object();
+  Timer? controlsTimer;
+  double? dragPosition;
+
+  bool get isAndroid => defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _openVideo(selectedId);
+  }
+
+  @override
+  void dispose() {
+    controlsTimer?.cancel();
+    if (orientationOverridden) {
+      unawaited(SystemChrome.setPreferredOrientations(const []));
+      if (fullscreen) {
+        unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+      }
+    }
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    inForeground = state == AppLifecycleState.resumed;
+    if (!inForeground) unawaited(_command('pause'));
+  }
+
+  Future<void> _openVideo(String id) async {
+    final request = ++videoRequest;
+    controlsTimer?.cancel();
+    setState(() {
+      selectedId = id;
+      video = id == widget.video.id ? widget.video : video;
+      loadingDetails = true;
+      refreshingQualities = false;
+      source = null;
+      sourceError = null;
+      preparingSource = false;
+      quality = null;
+      status = idlePlayback;
+      controlsVisible = true;
+      qualityMenuOpen = false;
+      revision++;
+      dragPosition = null;
+      loadError = null;
+      renditions = const VideoRenditions();
+      recommendations = null;
+    });
+    final film = widget.video.openFilm;
+    final choices = film == null
+        ? widget.service
+            .renditions(id)
+            .catchError((Object error) => const VideoRenditions())
+        : Future.value(film.renditions);
+    try {
+      final details =
+          film == null ? await widget.service.video(id) : widget.video;
+      final available = await choices;
+      if (!mounted || request != videoRequest) return;
+      setState(() {
+        video = details;
+        renditions = available;
+        loadingDetails = false;
+        recommendations = (film == null
+                ? widget.service.recommendations(id)
+                : widget.service.openFilms().then(
+                    (films) => films.where((item) => item.id != id).toList()))
+            .catchError((Object _) => <VideoSummary>[]);
+        if (isAndroid) _loadSource(position: 0, playing: false);
+      });
+    } catch (error) {
+      if (!mounted || request != videoRequest) return;
+      setState(() {
+        loadingDetails = false;
+        loadError = error;
+      });
+    }
+  }
+
+  void _loadSource({required int position, required bool playing}) {
+    controlsTimer?.cancel();
+    status = idlePlayback;
+    controlsVisible = true;
+    dragPosition = null;
+    resumePosition = position;
+    resumePlaying = playing;
+    final request = ++revision;
+    source = null;
+    sourceError = null;
+    final path = video.openFilm != null && quality == null
+        ? video.media
+        : renditions.source(video.media, quality);
+    preparingSource = path != null;
+    if (path != null) unawaited(_prepareSource(path, request));
+  }
+
+  Future<void> _prepareSource(String path, int request) async {
+    try {
+      final readySource = video.openFilm == null
+          ? await widget.service.playbackSource(path)
+          : await widget.service.openFilmSource(path);
+      if (!mounted || revision != request) return;
+      setState(() {
+        source = readySource;
+        preparingSource = false;
+      });
+    } catch (error) {
+      if (!mounted || revision != request) return;
+      setState(() {
+        sourceError = error;
+        preparingSource = false;
+      });
+    }
+  }
+
+  void _selectQuality(int? next) {
+    setState(() {
+      qualityMenuOpen = false;
+      if (next == quality) return;
+      quality = next;
+      _loadSource(
+        position: status.ready ? status.position : resumePosition,
+        playing: status.ready ? status.playing : resumePlaying,
+      );
+    });
+    _scheduleControlsHide();
+  }
+
+  Future<void> _refreshQualities() async {
+    final id = selectedId;
+    final request = videoRequest;
+    setState(() => refreshingQualities = true);
+    try {
+      final available = await widget.service.renditions(id);
+      if (!mounted || request != videoRequest) return;
+      setState(() {
+        final before = renditions.source(video.media, quality);
+        renditions = available;
+        if (quality != null && !renditions.paths.containsKey(quality)) {
+          quality = null;
+        }
+        if (isAndroid && before != renditions.source(video.media, quality)) {
+          _loadSource(
+            position: status.ready ? status.position : resumePosition,
+            playing: status.ready ? status.playing : resumePlaying,
+          );
+        }
+      });
+    } catch (error) {
+      if (!mounted || request != videoRequest) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('暂时无法刷新清晰度，请稍后重试。')),
+      );
+    } finally {
+      if (mounted && request == videoRequest) {
+        setState(() => refreshingQualities = false);
+      }
+    }
+  }
+
+  Future<void> _command(String name, [int? value]) async {
+    try {
+      await controller.command(name, value);
+    } on PlatformException {
+      if (mounted && name != 'pause') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('播放器暂时无法响应，请重试。')),
+        );
+      }
+    } on MissingPluginException {
+      // The platform view can be disposed while the route is closing.
+    }
+  }
+
+  void _onStatus(PlaybackStatus next, int currentRevision) {
+    if (!mounted || revision != currentRevision || status == next) return;
+    if (!inForeground && next.playing) unawaited(_command('pause'));
+    if (next.playing != status.playing) controlsTimer?.cancel();
+    setState(() {
+      if (next.playing != status.playing) {
+        controlsVisible = !next.playing || qualityMenuOpen;
+      }
+      if (next.ready && next.position > 0) {
+        resumePosition = next.position;
+        resumePlaying = next.playing;
+      }
+      status = next;
+    });
+  }
+
+  void _scheduleControlsHide() {
+    controlsTimer?.cancel();
+    if (!status.playing ||
+        !controlsVisible ||
+        qualityMenuOpen ||
+        dragPosition != null) return;
+    controlsTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => controlsVisible = false);
+    });
+  }
+
+  void _closeQualityMenu() {
+    if (!qualityMenuOpen) return;
+    setState(() => qualityMenuOpen = false);
+    _scheduleControlsHide();
+  }
+
+  void _tapPicture() {
+    if (!status.playing) return;
+    setState(() => controlsVisible = !controlsVisible);
+    _scheduleControlsHide();
+  }
+
+  void _setFullscreen(bool enabled) {
+    if (fullscreen == enabled) return;
+    setState(() {
+      fullscreen = enabled;
+      controlsVisible = true;
+      qualityMenuOpen = false;
+    });
+    orientationOverridden = true;
+    unawaited(SystemChrome.setPreferredOrientations(
+      enabled
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight
+            ]
+          : const [DeviceOrientation.portraitUp],
+    ));
+    unawaited(SystemChrome.setEnabledSystemUIMode(
+      enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    ));
+    _scheduleControlsHide();
+  }
+
+  void _retry() => setState(() => _loadSource(
+        position: resumePosition,
+        playing: resumePlaying,
+      ));
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !fullscreen && !qualityMenuOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (qualityMenuOpen) {
+            _closeQualityMenu();
+          } else if (fullscreen) {
+            _setFullscreen(false);
+          }
+        },
+        child: Scaffold(
+          backgroundColor: fullscreen ? Colors.black : null,
+          appBar: fullscreen ? null : AppBar(title: const Text('视频')),
+          body: SafeArea(
+            top: false,
+            bottom: !fullscreen,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final available = constraints.maxHeight;
+                final panelHeight = fullscreen
+                    ? available
+                    : math.min(width * 9 / 16, available * .65);
+                return Column(
+                  children: [
+                    SizedBox(height: panelHeight, child: _buildPanel()),
+                    if (!fullscreen)
+                      Expanded(
+                        child: ListView(
+                          key: ValueKey(selectedId),
+                          padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
+                          children: [
+                            Text(video.title,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                const Icon(Icons.account_circle_outlined,
+                                    size: 19, color: soraPink),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(video.creator,
+                                      style: const TextStyle(color: soraMuted)),
+                                ),
+                              ],
+                            ),
+                            if (video.description.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Text(video.description),
+                              ),
+                            if (video.openFilm case final film?)
+                              ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                title: const Text('影片来源和许可'),
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: SelectableText([
+                                      film.credit,
+                                      film.license,
+                                      film.source,
+                                      if (film.licenseUrl != null)
+                                        film.licenseUrl!,
+                                    ].join('\n')),
+                                  ),
+                                ],
+                              ),
+                            _episodeChoices(),
+                            _recommendationChoices(),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+  Widget _buildPanel() => ColoredBox(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              key: const ValueKey('player-picture'),
+              onTap: isAndroid ? _tapPicture : null,
+              behavior: HitTestBehavior.opaque,
+              child: _buildPicture(),
+            ),
+            if (isAndroid)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  ignoring: !controlsVisible,
+                  child: ExcludeSemantics(
+                    excluding: !controlsVisible,
+                    child: AnimatedOpacity(
+                      opacity: controlsVisible ? 1 : 0,
+                      duration: const Duration(milliseconds: 160),
+                      child: _buildControls(),
+                    ),
+                  ),
+                ),
+              ),
+            if (isAndroid && qualityMenuOpen)
+              Positioned(
+                top: 4,
+                right: 46,
+                bottom: 48,
+                child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: TapRegion(
+                    groupId: qualityRegion,
+                    onTapOutside: (_) => _closeQualityMenu(),
+                    child: _qualityChoices(),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+
+  Widget _buildControls() {
+    final duration = math.max(1, status.duration).toDouble();
+    final canSeek = status.ready && status.duration > 0;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Color(0xdd000000)],
+        ),
+      ),
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: [
+            IconButton(
+              color: Colors.white,
+              disabledColor: Colors.white38,
+              tooltip: status.playing ? '暂停' : '播放',
+              onPressed: status.ready
+                  ? () => _command(status.playing ? 'pause' : 'play')
+                  : null,
+              icon: Icon(status.playing ? Icons.pause : Icons.play_arrow),
+            ),
+            Expanded(
+              child: Slider(
+                value: (dragPosition ?? status.position.toDouble())
+                    .clamp(0.0, duration),
+                max: duration,
+                onChangeStart: canSeek ? (_) => controlsTimer?.cancel() : null,
+                onChanged: canSeek
+                    ? (value) => setState(() => dragPosition = value)
+                    : null,
+                onChangeEnd: canSeek
+                    ? (value) {
+                        unawaited(_command('seek', value.round()));
+                        setState(() => dragPosition = null);
+                        _scheduleControlsHide();
+                      }
+                    : null,
+              ),
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 86),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${_time(dragPosition?.round() ?? status.position)} / ${_time(status.duration)}',
+                  style: const TextStyle(fontSize: 11, color: Colors.white),
+                ),
+              ),
+            ),
+            TapRegion(
+              groupId: qualityRegion,
+              child: Tooltip(
+              message: '清晰度',
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  disabledForegroundColor: Colors.white38,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: loadingDetails || loadError != null
+                    ? null
+                    : () {
+                        setState(() => qualityMenuOpen = !qualityMenuOpen);
+                        _scheduleControlsHide();
+                      },
+                child: Text(quality == null ? '自动' : '${quality}p'),
+              ),
+            ),
+            ),
+            IconButton(
+              color: Colors.white,
+              tooltip: fullscreen ? '退出全屏' : '全屏',
+              onPressed: () => _setFullscreen(!fullscreen),
+              icon: Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPicture() {
+    if (loadingDetails) return const Center(child: CircularProgressIndicator());
+    if (loadError != null) {
+      return _statusMessage('暂时无法加载视频。', () => _openVideo(selectedId));
+    }
+    if (!isAndroid) {
+      return VideoPoster(video: video, service: widget.service);
+    }
+    if (preparingSource) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final error = sourceError;
+    if (error != null) {
+      final message = error is ApiException && error.statusCode == 403
+          ? '该视频需要登录或选择可用的清晰度。'
+          : '暂时无法播放该视频。';
+      return _statusMessage(message, _retry);
+    }
+    final activeSource = source;
+    if (activeSource == null) return _statusMessage('当前视频暂无可播放文件。');
+    final currentRevision = revision;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AndroidVideoSurface(
+          key: ValueKey(currentRevision),
+          source: activeSource,
+          position: resumePosition,
+          playing: resumePlaying && inForeground,
+          controller: controller,
+          onStatus: (next) => _onStatus(next, currentRevision),
+        ),
+        if (!status.hasFrame || status.failed) ...[
+          if (video.poster != null)
+            VideoPoster(
+                video: video,
+                service: widget.service,
+                fit: fullscreen ? BoxFit.contain : BoxFit.cover),
+          if (status.failed)
+            _statusMessage('播放中断，请重试。', _retry)
+          else if (!status.ready)
+            const Center(child: CircularProgressIndicator()),
+        ],
+      ],
+    );
+  }
+
+  Widget _qualityChoices() {
+    final choices = [null, ...renditions.heights];
+    return Material(
+      color: const Color(0xee222127),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 128,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          children: [
+            for (final choice in choices)
+              InkWell(
+                onTap: () => _selectQuality(choice),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          choice == null ? '自动' : '${choice}p',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                      if (choice == quality)
+                        const Icon(Icons.check_rounded,
+                            size: 17, color: Colors.white),
+                    ],
+                  ),
+                ),
+              ),
+            if (renditions.processing)
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: refreshingQualities ? null : _refreshQualities,
+                child: Text(refreshingQualities ? '正在刷新' : '转码中 · 刷新'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _episodeChoices() => FutureBuilder<List<VideoEpisode>>(
+        future: episodes,
+        builder: (context, snapshot) {
+          final entries = snapshot.data ?? [];
+          if (entries.length < 2) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('选集'),
+                for (final episode in entries)
+                  ChoiceChip(
+                    label: Text('第 ${episode.number} 集'),
+                    tooltip: episode.title,
+                    selected: selectedId == episode.id,
+                    onSelected: (_) {
+                      if (selectedId != episode.id) {
+                        unawaited(_openVideo(episode.id));
+                      }
+                    },
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+
+  Widget _recommendationChoices() => FutureBuilder<List<VideoSummary>>(
+        future: recommendations,
+        builder: (context, snapshot) {
+          final entries = snapshot.data ?? [];
+          if (snapshot.connectionState != ConnectionState.done ||
+              entries.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          return Padding(
+            padding: const EdgeInsets.only(top: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('相关推荐',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                for (final entry in entries)
+                  VideoTile(
+                    video: entry,
+                    service: widget.service,
+                    onTap: () => Navigator.of(context).pushReplacement(
+                      MaterialPageRoute<void>(
+                        builder: (context) =>
+                            PlayerScreen(video: entry, service: widget.service),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+
+  Widget _statusMessage(String message, [VoidCallback? retry]) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message, style: const TextStyle(color: Colors.white)),
+            if (retry != null)
+              TextButton(onPressed: retry, child: const Text('重试')),
+          ],
+        ),
+      );
+
+  String _time(int milliseconds) {
+    final seconds = milliseconds ~/ 1000;
+    final minutes = seconds ~/ 60;
+    return '$minutes:${(seconds % 60).toString().padLeft(2, '0')}';
+  }
+}

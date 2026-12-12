@@ -17,20 +17,27 @@ import { extractPoster } from './video-poster.js';
 import { renditionHeights, renditionKey, VideoRenditionsService } from './video-renditions.service.js';
 
 const maxUpload = 100 * 1024 * 1024;
+const maxCover = 10 * 1024 * 1024;
+const coverExtensions = new Map([['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp']]);
 const categories: Record<VideoCategory, string> = { 旅行: 'travel', 自然: 'nature', 城市: 'city', 动画: 'animation', 生活: 'life', 科技: 'technology' };
 const editable = ['DRAFT', 'REJECTED'] as const;
 const latestSource = { where: { kind: 'SOURCE' }, orderBy: { createdAt: 'desc' }, take: 1 } as const;
+const posterPrefix = (id: string) => id + '/poster-';
+const posterKey = (id: string, sourceId: string) => posterPrefix(id) + sourceId + '.jpg';
 const listing = {
   id: true, title: true, description: true, status: true, sourceName: true, updatedAt: true, publishedAt: true, clickCount: true,
   seriesName: true, episodeNumber: true,
   _count: { select: { likes: true } },
   category: { select: { name: true, slug: true } }, uploader: { select: { displayName: true, uid: true } },
   tags: { orderBy: { tag: { name: 'asc' } }, select: { tag: { select: { name: true } } } },
-  files: { where: { kind: { in: ['SOURCE', 'POSTER'] } }, select: { kind: true } },
+  files: { where: { kind: { in: ['SOURCE', 'POSTER'] } }, orderBy: { createdAt: 'desc' }, select: { id: true, kind: true, objectKey: true } },
 } as const satisfies Prisma.VideoSelect;
 
 function record(video: Prisma.VideoGetPayload<{ select: typeof listing }>, includeSourceName = true): VideoRecord {
   const category = video.category?.name;
+  const source = video.files.find(({ kind }) => kind === 'SOURCE');
+  const custom = video.files.find((file) => isCustomPoster(video.id, file));
+  const coverVersion = custom?.id ?? source?.id;
   return {
     id: video.id, title: video.title, description: video.description, status: video.status,
     category: category && Object.hasOwn(categories, category) ? category as VideoCategory : null,
@@ -40,9 +47,21 @@ function record(video: Prisma.VideoGetPayload<{ select: typeof listing }>, inclu
     tags: video.tags.map(({ tag }) => tag.name), sourceName: includeSourceName ? video.sourceName : null,
     updatedAt: video.updatedAt.toISOString(), publishedAt: video.publishedAt?.toISOString() ?? null,
     clickCount: video.clickCount, likeCount: video._count.likes,
-    mediaUrl: video.files.some(({ kind }) => kind === 'SOURCE') ? `/api/videos/${video.id}/media` : null,
-    posterUrl: video.files.length ? `/api/videos/${video.id}/poster` : null,
+    mediaUrl: source ? `/api/videos/${video.id}/media` : null,
+    hasCustomPoster: Boolean(custom),
+    posterUrl: coverVersion ? `/api/videos/${video.id}/poster?v=${coverVersion}` : null,
   };
+}
+
+function isCustomPoster(id: string, file: { kind: string; objectKey: string }) {
+  return file.kind === 'POSTER' && !file.objectKey.startsWith(posterPrefix(id));
+}
+
+function matchesCoverFormat(image: Buffer, type: string) {
+  if (type === 'image/jpeg') return image.readUIntBE(0, 3) === 0xffd8ff && image.readUInt16BE(image.length - 2) === 0xffd9;
+  if (type === 'image/png') return image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  return image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP' &&
+    image.readUInt32LE(4) + 8 === image.length;
 }
 
 function searchText(input: string) {
@@ -388,7 +407,71 @@ export class VideoService {
 
   private async removeObject(bucket: string, key: string) {
     try { await this.storage.removeObject(bucket, key); }
-    catch { this.logger.warn(`Could not remove source object ${key}`); }
+    catch { this.logger.warn(`Could not remove video object ${key}`); }
+  }
+
+  private async removeUncommittedObject(bucket: string, objectKey: string) {
+    // A lost transaction response can leave the commit outcome uncertain.
+    const reference = await this.db.videoFile.findUnique({ where: { bucket_objectKey: { bucket, objectKey } } }).catch(() => undefined);
+    if (reference === null) await this.removeObject(bucket, objectKey);
+  }
+
+  async setCustomPoster(id: string, user: Account, request?: IncomingMessage) {
+    const existing = await this.owned(id, user);
+    if (existing.status !== 'DRAFT' && existing.status !== 'REJECTED') {
+      throw new ConflictException('该作品当前无法修改封面。');
+    }
+    const bucket = this.infrastructure.mediaBucket;
+    let upload: { objectKey: string; image: Buffer; contentType: string } | undefined;
+    if (request) {
+      const contentType = request.headers['content-type'] ?? '';
+      const extension = coverExtensions.get(contentType);
+      if (!extension || request.headers['content-encoding']) {
+        throw new UnsupportedMediaTypeException('封面请选择 JPG、PNG 或 WebP 图片。');
+      }
+      const length = Number(request.headers['content-length']);
+      if (length > maxCover) throw new PayloadTooLargeException('封面最大支持 10 MiB。');
+      if (!Number.isSafeInteger(length) || length < 12) throw new BadRequestException('封面文件为空或大小无效。');
+      const chunks: Buffer[] = [];
+      let received = 0;
+      for await (const chunk of request) {
+        received += chunk.length;
+        if (received > length) throw new BadRequestException('封面文件大小不符。');
+        chunks.push(chunk);
+      }
+      const image = Buffer.concat(chunks, received);
+      if (received !== length || !matchesCoverFormat(image, contentType)) {
+        throw new UnsupportedMediaTypeException('封面文件内容与所选图片格式不符。');
+      }
+      upload = { objectKey: id + '/cover-' + randomUUID() + '.' + extension, contentType, image };
+    }
+    let committed = false;
+    try {
+      if (upload) {
+        await this.storage.putObject(bucket, upload.objectKey, upload.image, upload.image.length, { 'Content-Type': upload.contentType });
+      }
+      const previous = await this.db.$transaction(async (tx) => {
+        const result = await tx.video.updateMany({
+          where: { id, uploaderId: user.id, deletedAt: null, status: { in: [...editable] } },
+          data: { updatedAt: new Date() },
+        });
+        if (!result.count) throw new ConflictException('作品已提交，请刷新我的作品。');
+        const where = { videoId: id, kind: 'POSTER', NOT: { objectKey: { startsWith: posterPrefix(id) } } } as const;
+        const files = await tx.videoFile.findMany({ where, select: { bucket: true, objectKey: true } });
+        await tx.videoFile.deleteMany({ where });
+        if (upload) {
+          await tx.videoFile.create({ data: {
+            videoId: id, kind: 'POSTER', bucket, objectKey: upload.objectKey,
+            contentType: upload.contentType, sizeBytes: BigInt(upload.image.length),
+          } });
+        }
+        return files;
+      });
+      committed = true;
+      await Promise.all(previous.map((file) => this.removeObject(file.bucket, file.objectKey)));
+    } finally {
+      if (upload && !committed) await this.removeUncommittedObject(bucket, upload.objectKey);
+    }
   }
 
   async upload(id: string, user: Account, request: IncomingMessage) {
@@ -398,7 +481,12 @@ export class VideoService {
     const directory = await mkdtemp(join(tmpdir(), 'frame-upload-'));
     const path = join(directory, 'video');
     const bucket = this.infrastructure.sourceBucket;
+    const sourceId = randomUUID();
     const objectKey = `${id}/${randomUUID()}.${type === 'video/mp4' ? 'mp4' : 'webm'}`;
+    const coverBucket = this.infrastructure.mediaBucket;
+    const coverKey = posterKey(id, sourceId);
+    let coverUploadAttempted = false;
+    let coverStored = false;
     let storageAttempted = false;
     let committed = false;
     try {
@@ -418,44 +506,74 @@ export class VideoService {
 
       storageAttempted = true;
       await this.storage.fPutObject(bucket, objectKey, path, { 'Content-Type': type });
+      const cover = existing.hasCustomPoster ? null : await extractPoster(path).catch(() => {
+        this.logger.warn('Could not extract an upload poster for video ' + id);
+        return null;
+      });
+      if (cover?.length) {
+        coverUploadAttempted = true;
+        coverStored = await this.storage.putObject(coverBucket, coverKey, cover, cover.length, { 'Content-Type': 'image/jpeg' })
+          .then(() => true, () => {
+            this.logger.warn('Could not store an upload poster for video ' + id);
+            return false;
+          });
+      }
       const previous = await this.db.$transaction(async (tx) => {
         const result = await tx.video.updateMany({
           where: { id, uploaderId: user.id, deletedAt: null, status: { in: [...editable] } },
           data: { status: 'READY', sourceName: name },
         });
         if (!result.count) throw new ConflictException('作品已提交，请刷新我的作品。');
-        const files = await tx.videoFile.findMany({ where: { videoId: id, kind: 'SOURCE' } });
-        await tx.videoFile.deleteMany({ where: { videoId: id, kind: 'SOURCE' } });
-        await tx.videoFile.create({ data: { videoId: id, kind: 'SOURCE', bucket, objectKey, contentType: type, sizeBytes: BigInt(length) } });
+        const replaced = { videoId: id, OR: [
+          { kind: 'SOURCE' },
+          { kind: 'POSTER', objectKey: { startsWith: posterPrefix(id) } },
+        ] } as const;
+        const files = await tx.videoFile.findMany({ where: { ...replaced, OR: [...replaced.OR] } });
+        await tx.videoFile.deleteMany({ where: { ...replaced, OR: [...replaced.OR] } });
+        await tx.videoFile.create({ data: { id: sourceId, videoId: id, kind: 'SOURCE', bucket, objectKey, contentType: type, sizeBytes: BigInt(length) } });
+        if (coverStored && cover) {
+          await tx.videoFile.create({ data: {
+            videoId: id, kind: 'POSTER', bucket: coverBucket, objectKey: coverKey,
+            contentType: 'image/jpeg', sizeBytes: BigInt(cover.length),
+          } });
+        }
         return files;
       });
       committed = true;
       await Promise.all(previous.map((file) => this.removeObject(file.bucket, file.objectKey)));
       return this.owned(id, user);
     } finally {
-      if (storageAttempted && !committed) {
-        // A lost transaction response can leave the commit outcome uncertain.
-        const reference = await this.db.videoFile.findUnique({ where: { bucket_objectKey: { bucket, objectKey } } }).catch(() => undefined);
-        if (reference === null) await this.removeObject(bucket, objectKey);
-      }
+      if (storageAttempted && !committed) await this.removeUncommittedObject(bucket, objectKey);
+      if (coverUploadAttempted && (!committed || !coverStored)) await this.removeUncommittedObject(coverBucket, coverKey);
       await rm(directory, { recursive: true, force: true }).catch(() => this.logger.warn('Could not remove a temporary upload directory'));
     }
   }
 
-  async poster(id: string) {
+  async poster(id: string, user: Account | null) {
     const video = await this.db.video.findFirst({
-      where: { id, status: 'PUBLISHED', deletedAt: null },
+      where: { id, deletedAt: null, OR: [
+        { status: 'PUBLISHED' },
+        ...(user ? [{ uploaderId: user.id }] : []),
+        ...(isAdministrator(user?.role) ? [{ status: 'READY' as const }] : []),
+      ] },
       select: { files: {
         where: { kind: { in: ['SOURCE', 'POSTER'] } }, orderBy: { createdAt: 'desc' },
         select: { id: true, kind: true, bucket: true, objectKey: true, contentType: true },
       } },
     });
-    const poster = video?.files.find(({ kind }) => kind === 'POSTER');
-    if (poster) {
-      const type = ['image/jpeg', 'image/png', 'image/webp'].includes(poster.contentType) ? poster.contentType : 'image/jpeg';
-      return new StreamableFile(await this.storage.getObject(poster.bucket, poster.objectKey), { type });
-    }
     const source = video?.files.find(({ kind }) => kind === 'SOURCE');
+    const custom = video?.files.find((file) => isCustomPoster(id, file));
+    const generated = source && video?.files.find(({ kind, objectKey }) => kind === 'POSTER' && objectKey === posterKey(id, source.id));
+    for (const poster of [custom, generated]) {
+      if (!poster) continue;
+      try {
+        const type = coverExtensions.has(poster.contentType) ? poster.contentType : 'image/jpeg';
+        return new StreamableFile(await this.storage.getObject(poster.bucket, poster.objectKey), { type });
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== 'NoSuchKey' && code !== 'NotFound') throw new ServiceUnavailableException('暂时无法读取视频封面。');
+      }
+    }
     if (!source) throw new NotFoundException('视频封面未找到。');
     const pending = this.posterJobs.get(source.id);
     if (!pending && this.posterJobs.size >= 16) throw new ServiceUnavailableException('视频封面正在处理中。');
@@ -475,7 +593,7 @@ export class VideoService {
         const image = await extractPoster(sourcePath);
         if (!image.length) return image;
         const bucket = this.infrastructure.mediaBucket;
-        const objectKey = `${videoId}/poster-${source.id}.jpg`;
+        const objectKey = posterKey(videoId, source.id);
         await this.storage.putObject(bucket, objectKey, image, image.length, { 'Content-Type': 'image/jpeg' });
         await this.db.videoFile.createMany({
           data: { videoId, kind: 'POSTER', bucket, objectKey, contentType: 'image/jpeg', sizeBytes: BigInt(image.length) },

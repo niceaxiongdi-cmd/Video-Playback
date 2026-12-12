@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { openFilms } from '@platform/shared/open-films.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AuthService, requireAppRequest } from './auth.service.js';
 import { MessageSocket } from './message-socket.js';
@@ -14,6 +15,16 @@ export class VideoController {
 
   @Get('search')
   search(@Query() query: VideoSearchQuery) { return this.videos.search(query); }
+
+  @Get('open-films')
+  @Header('Cache-Control', 'public, max-age=300')
+  openFilms() {
+    const categories = this.videos.listCategories();
+    return openFilms.map((film) => ({
+      ...film,
+      categorySlug: categories.find(({ name }) => name === film.category)?.slug ?? null,
+    }));
+  }
 
   @Get('watch-recommendations')
   @Header('Cache-Control', 'no-store')
@@ -84,6 +95,20 @@ export class VideoController {
     return this.videos.upload(id, await this.auth.requireAccount(request), request);
   }
 
+  @Put(':id/poster')
+  @HttpCode(204)
+  async uploadPoster(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
+    requireAppRequest(request);
+    await this.videos.setCustomPoster(id, await this.auth.requireAccount(request), request);
+  }
+
+  @Delete(':id/poster')
+  @HttpCode(204)
+  async removePoster(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
+    requireAppRequest(request);
+    await this.videos.setCustomPoster(id, await this.auth.requireAccount(request));
+  }
+
   @Post(':id/submit')
   @HttpCode(200)
   async submit(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
@@ -101,10 +126,10 @@ export class VideoController {
   }
 
   @Get(':id/poster')
-  @Header('Cache-Control', 'private, max-age=300')
+  @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
-  poster(@Param('id', ParseUUIDPipe) id: string) {
-    return this.videos.poster(id);
+  async poster(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
+    return this.videos.poster(id, await this.auth.current(request));
   }
 }
 

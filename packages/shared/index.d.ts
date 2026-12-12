@@ -127,6 +127,7 @@ export interface VideoRecord {
   likeCount: number;
   mediaUrl: string | null;
   posterUrl: string | null;
+  hasCustomPoster?: boolean;
 }
 
 export interface VideoEpisode {
