@@ -38,11 +38,11 @@ class SoraPlayService {
 
   void close() => _api.close();
 
-  Future<({String text, bool echo})> askYoho(
+  Future<({String text, bool includeInHistory})> askYoho(
       String prompt, List<Map<String, String>> history) async {
     final reply = await _api.post('/api/messages/yoho',
         data: {'prompt': prompt, 'history': history}) as Map;
-    return (text: reply['text'] as String, echo: reply['mode'] == 'echo');
+    return (text: reply['text'] as String, includeInHistory: reply['mode'] == 'ai');
   }
 
   Future<bool> checkConnection() async {

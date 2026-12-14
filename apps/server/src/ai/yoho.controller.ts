@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { AuthService, requireAppRequest } from '../auth.service.js';
 import { answerTokens, boldName, plain, yohoPrompt } from './yoho-text.js';
+import { accountReply } from './account-reply.js';
 import { echoOnly } from './models.js';
 import { AiService, type AiRequest } from './ai.service.js';
 
@@ -43,9 +44,10 @@ export class YohoController {
 
   constructor(private readonly auth: AuthService, private readonly ai: AiService) {}
 
-  private async run<T>(request: IncomingMessage, body: unknown, action: (params: AiRequest) => Promise<T>) {
+  private async run<T>(request: IncomingMessage, body: unknown, action: (params: AiRequest, local?: string) => Promise<T>, privateChat = false) {
     requireAppRequest(request);
-    const { id } = await this.auth.requireAccount(request);
+    const viewer = await this.auth.requireAccount(request);
+    const { id } = viewer;
     const parsed = input.safeParse(body);
     if (!parsed.success) throw new BadRequestException('请输入 1 至 2000 个字符，并检查对话记录。');
     const minute = Math.floor(Date.now() / 60000);
@@ -58,7 +60,8 @@ export class YohoController {
     this.active.add(id);
     this.counts.set(id, count + 1);
     try {
-      return await action({ ...parsed.data, system: yohoPrompt('chat'), maxOutputTokens: answerTokens });
+      return await action({ ...parsed.data, system: yohoPrompt('chat'), maxOutputTokens: answerTokens },
+        privateChat ? accountReply(parsed.data.prompt, viewer) : undefined);
     } finally {
       this.active.delete(id);
     }
@@ -68,12 +71,13 @@ export class YohoController {
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   reply(@Req() request: IncomingMessage, @Body() body: unknown) {
-    return this.run(request, body, async params => {
+    return this.run(request, body, async (params, local) => {
+      if (local) return { mode: 'account', text: local };
       if (echoOnly()) return { mode: 'echo', text: echo(params.prompt) };
       const text = plain(await this.ai.generate(params));
       if (!text.trim()) throw new BadGatewayException('模型没有返回文字，请重试。');
       return { mode: 'ai', text };
-    });
+    }, true);
   }
 
   @Post('ai/structured')
@@ -88,15 +92,15 @@ export class YohoController {
   @Post('ai/stream')
   @HttpCode(200)
   stream(@Req() request: IncomingMessage, @Body() body: unknown, @Res() response: ServerResponse) {
-    return this.run(request, body, async params => {
+    return this.run(request, body, async (params, local) => {
       const controller = new AbortController();
       const cancel = () => controller.abort();
       if (response.destroyed) return;
       response.once('close', cancel);
-      const mode = echoOnly() ? 'echo' : 'ai';
+      const mode = local ? 'account' : echoOnly() ? 'echo' : 'ai';
       const line = (event: object) => JSON.stringify(event) + '\n';
       try {
-        const chunks = mode === 'ai' ? plainChunks(this.ai.stream({ ...params, signal: controller.signal })) : [echo(params.prompt)];
+        const chunks = mode === 'ai' ? plainChunks(this.ai.stream({ ...params, signal: controller.signal })) : [local ?? echo(params.prompt)];
         let hasText = false;
         for await (const text of chunks) {
           if (controller.signal.aborted) return;
@@ -119,6 +123,6 @@ export class YohoController {
       } finally {
         response.off('close', cancel);
       }
-    });
+    }, true);
   }
 }

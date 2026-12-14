@@ -78,8 +78,8 @@ export async function streamYoho(body: unknown, signal: AbortSignal, update: (te
       for (const line of lines) {
         if (!line.trim()) continue;
         const event = JSON.parse(line);
-        if (event.type === 'done' && (event.mode === 'ai' || event.mode === 'echo') && text.trim()) {
-          return { text, mode: event.mode as 'ai' | 'echo' };
+        if (event.type === 'done' && (event.mode === 'ai' || event.mode === 'echo' || event.mode === 'account') && text.trim()) {
+          return { text, mode: event.mode as 'ai' | 'echo' | 'account' };
         }
         if (event.type !== 'delta' || typeof event.text !== 'string') throw new Error();
         text += event.text;

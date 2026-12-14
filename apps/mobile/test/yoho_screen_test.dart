@@ -9,10 +9,10 @@ class _Assistant extends SoraPlayService {
   final calls = <List<Map<String, String>>>[];
 
   @override
-  Future<({String text, bool echo})> askYoho(
+  Future<({String text, bool includeInHistory})> askYoho(
       String prompt, List<Map<String, String>> history) async {
     calls.add(history);
-    return (text: '回复 $prompt', echo: prompt == '回声');
+    return (text: '回复 $prompt', includeInHistory: prompt != '回声' && prompt != '我的账号信息');
   }
 }
 
@@ -29,6 +29,7 @@ void main() {
     }
 
     await send('回声');
+    await send('我的账号信息');
     await send('视频');
     expect(service.calls.last, isEmpty);
     await send('追问');

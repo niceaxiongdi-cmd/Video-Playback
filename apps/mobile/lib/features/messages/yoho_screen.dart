@@ -35,7 +35,7 @@ class _YohoScreenState extends State<YohoScreen> {
       final reply = await widget.service.askYoho(question, List.of(history));
       if (!mounted) return;
       messages.add((text: reply.text, own: false));
-      if (!reply.echo) {
+      if (reply.includeInHistory) {
         history.add({
           'question': question,
           'answer': reply.text.length > 4000
@@ -60,7 +60,7 @@ class _YohoScreenState extends State<YohoScreen> {
   Widget build(BuildContext context) {
     final items = [
       (
-        text: '你好，我是 yoho助手。可以问我问题，也可以贴一段字幕让我总结。离开会话后记录会清空，请勿发送敏感信息。',
+        text: '你好，我是 yoho助手。可以问我问题，也可以贴字幕让我总结，或发送“我的账号信息”查看本人的资料。离开会话后记录会清空，请勿发送敏感信息。',
         own: false
       ),
       ...messages,

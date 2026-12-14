@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { streamYoho } from '@/lib/api';
 import styles from './messages.module.css';
 
-type Turn = { question: string; answer: string; mode: 'ai' | 'echo' };
+type Turn = { question: string; answer: string; mode: 'ai' | 'echo' | 'account' };
 
 function YohoAvatar() {
   return <span className={styles.yohoAvatar}><Bot size={22} aria-hidden="true" /></span>;
@@ -67,7 +67,7 @@ export function YohoThread() {
         onClick={() => { setTurns([]); setError(''); }}>清空对话</button>
     </header>
     <div className={styles.history} ref={log} role="log" aria-label="助手对话">
-      <div className={styles.bubble}><p>你好，我是 yoho助手。可以问我问题，或贴一段字幕让我帮你总结。</p>
+      <div className={styles.bubble}><p>你好，我是 yoho助手。可以问我问题、贴字幕让我总结，或发送“我的账号信息”查看本人的资料。</p>
         <small className={styles.connection}>离开会话后记录会清空。请勿发送敏感信息。</small></div>
       {turns.map((turn, i) => [
         <div key={'q' + i} className={styles.bubble} data-own="true"><p>{turn.question}</p></div>,
