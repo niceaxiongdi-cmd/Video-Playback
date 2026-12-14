@@ -6,7 +6,7 @@ import type { Prisma } from '@platform/database';
 import type { CinemaFriend, Conversation, DirectMessage, VideoReviewNotice } from '@platform/shared';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { pagination } from './pagination.js';
-import { chatUser, chatUserSelection, validUid } from './users.service.js';
+import { chatUser, chatUserSelection, mutualFriends, validUid } from './users.service.js';
 
 const select = { id: true, body: true, cinemaPath: true, createdAt: true, sender: { select: chatUserSelection }, recipient: { select: chatUserSelection } } as const;
 const newest = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.DirectMessageOrderByWithRelationInput[];
@@ -18,10 +18,6 @@ function invitationWait(last: Date | undefined, now: Date) {
 
 function message(row: Prisma.DirectMessageGetPayload<{ select: typeof select }>): DirectMessage {
   return { id: row.id, body: row.body, cinemaPath: row.cinemaPath ?? undefined, createdAt: row.createdAt.toISOString(), sender: chatUser(row.sender), recipient: chatUser(row.recipient) };
-}
-
-function mutualFriends(userId: string): Prisma.UserWhereInput {
-  return { status: 'ACTIVE', id: { not: userId }, followers: { some: { followerId: userId } }, following: { some: { targetId: userId } } };
 }
 
 @Injectable()

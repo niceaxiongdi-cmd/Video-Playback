@@ -9,12 +9,16 @@ import '../../common/video_poster.dart';
 import '../../common/video_tile.dart';
 import '../../core/api_client.dart';
 import '../../core/app_theme.dart';
+import '../../models/video_engagement.dart';
 import '../../models/video_playback.dart';
 import '../../models/video_summary.dart';
 import '../../services/soraplay_service.dart';
 import '../watch_together/cinema_room.dart';
 import '../watch_together/cinema_chat.dart';
 import 'android_video_surface.dart';
+import 'favorite_folder_sheet.dart';
+import 'video_comments.dart';
+import 'watch_actions.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen(
@@ -29,7 +33,7 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late VideoSummary video = widget.video;
   late String selectedId = video.id;
   late final Future<List<VideoEpisode>> episodes =
@@ -37,6 +41,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           ? widget.service.episodes(widget.video.id)
           : Future.value(const []);
   Future<List<VideoSummary>>? recommendations;
+  late final TabController tabs = TabController(length: 2, vsync: this);
+  VideoEngagement engagement = const VideoEngagement();
+  bool liking = false;
+  int commentCount = 0;
   final controller = AndroidVideoController();
   VideoRenditions renditions = const VideoRenditions();
   PlaybackStatus status = idlePlayback;
@@ -158,6 +166,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     driftCheck?.cancel();
     room?.dispose();
     controlsTimer?.cancel();
+    tabs.dispose();
     if (orientationOverridden) {
       unawaited(SystemChrome.setPreferredOrientations(const []));
       if (fullscreen) {
@@ -196,7 +205,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       loadError = null;
       renditions = const VideoRenditions();
       recommendations = null;
+      engagement = const VideoEngagement();
+      commentCount = 0;
     });
+    if (tabs.index != 0) tabs.index = 0;
+    unawaited(_loadEngagement(id));
+    unawaited(_loadCommentSummary(id));
     final film = widget.video.openFilm;
     final choices = film == null
         ? widget.service
@@ -216,8 +230,10 @@ class _PlayerScreenState extends State<PlayerScreen>
             ? null
             : (film == null
                     ? widget.service.recommendations(id)
-                    : widget.service.openFilms().then((films) =>
-                        films.where((item) => item.id != id).toList()))
+                    : widget.service.openFilms().then((films) => films
+                        .where((item) => item.id != id)
+                        .take(30)
+                        .toList()))
                 .catchError((Object _) => <VideoSummary>[]);
         if (isAndroid) _loadSource(position: 0, playing: false);
       });
@@ -227,6 +243,78 @@ class _PlayerScreenState extends State<PlayerScreen>
         loadingDetails = false;
         loadError = error;
       });
+    }
+  }
+
+  String _message(Object error, String fallback) =>
+      error is ApiException && error.statusCode == 401
+          ? '请先登录后再操作。'
+          : error is ApiException
+              ? error.message
+              : fallback;
+
+  Future<void> _loadEngagement(String id) async {
+    final request = videoRequest;
+    try {
+      final value = await widget.service.engagement(id);
+      if (!mounted || request != videoRequest) return;
+      setState(() => engagement = value);
+    } catch (_) {
+      // 互动数据不可用时保持静默，播放与详情仍可正常使用。
+    }
+  }
+
+  Future<void> _loadCommentSummary(String id) async {
+    final request = videoRequest;
+    try {
+      final page = await widget.service.comments(id, limit: 1);
+      if (!mounted || request != videoRequest) return;
+      if (page.commentCount != commentCount) {
+        setState(() => commentCount = page.commentCount);
+      }
+    } catch (_) {
+      // 未登录或网络异常时，评论条数稍后由评论栏自行刷新。
+    }
+  }
+
+  Future<void> _toggleLike() async {
+    if (liking) return;
+    if (video.openFilm != null) {
+      notice('内置影片暂不支持点赞。');
+      return;
+    }
+    setState(() => liking = true);
+    try {
+      final value = await widget.service.setLike(video.id, !engagement.liked);
+      if (!mounted) return;
+      setState(() => engagement = value);
+    } catch (error) {
+      if (mounted) notice(_message(error, '点赞失败，请稍后重试。'));
+    } finally {
+      if (mounted) setState(() => liking = false);
+    }
+  }
+
+  Future<void> _openFavorites() async {
+    final saved = await showFavoriteFolderSheet(
+      context,
+      service: widget.service,
+      videoId: video.id,
+    );
+    if (!mounted || saved == null) return;
+    await _loadEngagement(video.id);
+  }
+
+  Future<void> _share() async {
+    try {
+      final value = await widget.service.registerShare(video.id);
+      await Clipboard.setData(
+          ClipboardData(text: widget.service.watchUrl(video.id)));
+      if (!mounted) return;
+      setState(() => engagement = value);
+      notice('已复制播放页链接。');
+    } catch (error) {
+      if (mounted) notice(_message(error, '分享失败，请稍后重试。'));
     }
   }
 
@@ -443,68 +531,115 @@ class _PlayerScreenState extends State<PlayerScreen>
                 final panelHeight = fullscreen
                     ? available
                     : math.min(width * 9 / 16,
-                        available * (room == null ? 0.65 : 0.52));
+                        available * (room == null ? 0.62 : 0.52));
                 return Column(
                   children: [
                     SizedBox(height: panelHeight, child: _buildPanel()),
                     if (!fullscreen && room != null)
                       Expanded(child: CinemaChat(room: room!)),
                     if (!fullscreen && room == null)
-                      Expanded(
-                        child: ListView(
-                          key: ValueKey(selectedId),
-                          padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
-                          children: [
-                            Text(video.title,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall
-                                    ?.copyWith(fontWeight: FontWeight.w800)),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                const Icon(Icons.account_circle_outlined,
-                                    size: 19, color: soraPink),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(video.creator,
-                                      style: const TextStyle(color: soraMuted)),
-                                ),
-                              ],
-                            ),
-                            if (video.description.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 12),
-                                child: Text(video.description),
-                              ),
-                            if (video.openFilm case final film?)
-                              ExpansionTile(
-                                tilePadding: EdgeInsets.zero,
-                                title: const Text('影片来源和许可'),
-                                children: [
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: SelectableText([
-                                      film.credit,
-                                      film.license,
-                                      film.source,
-                                      if (film.licenseUrl != null)
-                                        film.licenseUrl!,
-                                    ].join('\n')),
-                                  ),
-                                ],
-                              ),
-                            _episodeChoices(),
-                            _recommendationChoices(),
-                          ],
-                        ),
-                      ),
+                      Expanded(child: _buildWatchBody()),
                   ],
                 );
               },
             ),
           ),
         ),
+      );
+
+  /// 播放器下方的「详情 / 评论」双栏，可左右滑动切换。
+  Widget _buildWatchBody() => Column(
+        children: [
+          Material(
+            color: soraCanvas,
+            child: SizedBox(
+              height: 44,
+              child: TabBar(
+                controller: tabs,
+                indicatorWeight: 2.6,
+                tabs: [
+                  const Tab(text: '详情'),
+                  Tab(text: commentCount > 0 ? '评论 $commentCount' : '评论'),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: tabs,
+              children: [
+                _detailsTab(),
+                VideoComments(
+                  key: ValueKey('comments-$selectedId'),
+                  service: widget.service,
+                  videoId: selectedId,
+                  onNotice: notice,
+                  onCount: (count) {
+                    if (mounted && count != commentCount) {
+                      setState(() => commentCount = count);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+
+  Widget _detailsTab() => ListView(
+        key: ValueKey('details-$selectedId'),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
+        children: [
+          Text(video.title,
+              style: Theme.of(context)
+                  .textTheme
+                  .headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.w800, height: 1.25)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(Icons.account_circle_outlined,
+                  size: 19, color: soraPink),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(video.creator,
+                    style: const TextStyle(color: soraMuted, fontSize: 13)),
+              ),
+            ],
+          ),
+          if (video.description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(video.description,
+                  style: const TextStyle(fontSize: 14, height: 1.5)),
+            ),
+          if (video.openFilm case final film?)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('影片来源和许可'),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SelectableText([
+                    film.credit,
+                    film.license,
+                    film.source,
+                    if (film.licenseUrl != null) film.licenseUrl!,
+                  ].join('\n')),
+                ),
+              ],
+            ),
+          const SizedBox(height: 14),
+          WatchActionBar(
+            engagement: engagement,
+            busy: liking,
+            onLike: _toggleLike,
+            onFavorite: _openFavorites,
+            onShare: _share,
+          ),
+          _episodeChoices(),
+          _recommendationChoices(),
+        ],
       );
 
   Widget _buildPanel() => ColoredBox(
@@ -790,23 +925,32 @@ class _PlayerScreenState extends State<PlayerScreen>
   Widget _recommendationChoices() => FutureBuilder<List<VideoSummary>>(
         future: recommendations,
         builder: (context, snapshot) {
-          final entries = snapshot.data ?? [];
+          final entries = snapshot.data ?? const <VideoSummary>[];
           if (snapshot.connectionState != ConnectionState.done ||
               entries.isEmpty) {
             return const SizedBox.shrink();
           }
+          final shown = entries.take(30).toList(growable: false);
           return Padding(
-            padding: const EdgeInsets.only(top: 20),
+            padding: const EdgeInsets.only(top: 22),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('相关推荐',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800)),
+                Row(
+                  children: [
+                    Text('相关推荐',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800)),
+                    const SizedBox(width: 8),
+                    Text('${shown.length} 条',
+                        style: const TextStyle(
+                            fontSize: 12, color: soraMuted)),
+                  ],
+                ),
                 const SizedBox(height: 10),
-                for (final entry in entries)
+                for (final entry in shown)
                   VideoTile(
                     video: entry,
                     service: widget.service,

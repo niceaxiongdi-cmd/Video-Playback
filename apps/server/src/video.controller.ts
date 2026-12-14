@@ -53,12 +53,18 @@ export class VideoController {
 
   @Get(':id/engagement')
   @Header('Cache-Control', 'private, no-store')
-  async engagement(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string) {
+  async engagement(@Req() request: IncomingMessage, @Param('id') id: string) {
     return this.videos.engagement(id, (await this.auth.current(request))?.id);
   }
 
+  @Post(':id/share')
+  async share(@Req() request: IncomingMessage, @Param('id') id: string) {
+    requireAppRequest(request);
+    return this.videos.recordShare(id, (await this.auth.current(request))?.id);
+  }
+
   @Patch(':id/like')
-  async like(@Req() request: IncomingMessage, @Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown> = {}) {
+  async like(@Req() request: IncomingMessage, @Param('id') id: string, @Body() body: Record<string, unknown> = {}) {
     requireAppRequest(request);
     return this.videos.setLike(id, (await this.auth.requireAccount(request)).id, body?.liked);
   }

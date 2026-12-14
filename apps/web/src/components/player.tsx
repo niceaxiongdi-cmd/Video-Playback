@@ -3,13 +3,15 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CinemaPlayback } from '@platform/shared';
 import Link from 'next/link';
-import { Film, Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Captions, Film, Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import type { Video } from '@/lib/catalog';
 import { getWatchProgress, savePosition } from '@/lib/local-library';
 import { automaticQuality, videoConnection } from '@/lib/video-quality';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { authPage } from '@/lib/auth-navigation';
+import { isAdministrator } from '@platform/shared/account-role.js';
+import { useTranscript } from '@/lib/use-transcript';
 import { useVideoRenditions } from '@/lib/use-video-renditions';
 import { WatchPlaybackContext } from '@/lib/watch-playback';
 import { VideoArtwork } from './video-artwork';
@@ -65,6 +67,9 @@ export function Player({ video, cinema }: { video: Video; cinema?: CinemaPlayer 
 }
 
 function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest: boolean; onPlayback: () => void; cinema?: CinemaPlayer }) {
+  const { user } = useAccount();
+  const captions = useTranscript(video.id, Boolean(video.creatorUid && video.clip),
+    Boolean(!cinema && user && (user.uid === video.creatorUid || isAdministrator(user.role))));
   const { result: renditions, delayed } = useVideoRenditions(video.id, Boolean(video.creatorUid && video.clip));
   const availableQualities = renditions?.items ?? video.qualities ?? noQualities;
   const qualities = useMemo(() => guest ? availableQualities.filter((option) => option.height <= 1080) : availableQualities, [guest, availableQualities]);
@@ -352,7 +357,9 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
                 }}
                 onVolumeChange={(event) => { setVolume(event.currentTarget.volume); setMuted(event.currentTarget.muted); }}
                 onClick={enhanced ? () => void togglePlayback() : undefined}
-              />
+              >
+                {captions.src && <track ref={captions.track} kind="captions" label="自动字幕" src={captions.src} />}
+              </video>
               {enhanced && showPlay && !qualityRestricted && !playing && !failed && !switching && <button type="button" className="video-play-center" aria-label="播放视频" onClick={() => void togglePlayback()}><Play size={26} fill="currentColor" /></button>}
               {cinema?.overlay}
             </>
@@ -405,6 +412,8 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
                   {(!guest || (!guestSourceDenied && originalHeight > 0 && originalHeight <= 1080)) && <option value={-1}>原画{originalHeight ? ' ' + originalHeight + 'p' : ''}</option>}
                 </select>
               </label> : height > 0 && <span className="player-definition" title="此视频提供原画">原画 {height}p</span>}
+              {captions.src && <button type="button" className="icon-button" aria-label="自动字幕" aria-pressed={captions.show}
+                title={captions.show ? '关闭字幕' : '显示字幕'} onClick={captions.toggle}><Captions size={19} /></button>}
               {cinema?.controls}
               <button type="button" className="icon-button" aria-label="切换全屏" onClick={() => void fullScreen()}><Maximize size={18} /></button>
             </div>
@@ -414,6 +423,9 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
       {failed && !qualityRestricted && video.clip && <p role="alert" className="media-error">视频加载失败。 {video.openSource
         ? <a className="text-link" href={video.openSource.source} target="_blank" rel="noreferrer">查看原始片源</a>
         : video.clip.startsWith('/') ? <a className="text-link" href={video.clip}>打开原始媒体</a> : <Link className="text-link" href="/watch/spring-beyond">打开本地样片</Link>}</p>}
+      {captions.canStart && <button className="text-link" type="button" disabled={captions.pending} onClick={captions.start}>
+        {captions.pending ? '正在提交…' : '生成字幕'}</button>}
+      {captions.message && !cinema && <p className="form-status" role="status">{captions.message}</p>}
       {message && <p className="form-status" role="status">{message}</p>}
       {renditions?.processing && <p className="form-status" role="status">正在准备更多画质，转换完成后可切换。</p>}
       {delayed && !qualities.length && <p className="form-status" role="status">暂时无法加载画质选项。</p>}

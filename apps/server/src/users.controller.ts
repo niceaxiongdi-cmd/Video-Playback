@@ -7,6 +7,13 @@ import { UsersService, validUid } from './users.service.js';
 export class UsersController {
   constructor(private readonly auth: AuthService, private readonly users: UsersService) {}
 
+  @Get('mentions')
+  @Header('Cache-Control', 'private, no-store')
+  async mentions(@Req() request: IncomingMessage, @Query() query: { q?: string; page?: string }) {
+    const viewer = await this.auth.requireAccount(request);
+    return this.users.mentions(viewer.id, query);
+  }
+
   @Get('search')
   @Header('Cache-Control', 'private, no-store')
   async search(@Req() request: IncomingMessage, @Query() query: { q?: string; page?: string; limit?: string; match?: string }) {

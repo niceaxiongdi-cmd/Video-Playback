@@ -26,3 +26,89 @@
 .commentPrompt { display: grid; gap: 7px; justify-items: center; color: var(--muted); padding: 10px; }
 .recentHeading { margin: 12px 0 8px; }
 .recentVideos { display: grid; grid-auto-flow: column; grid-auto-columns: max(145px, calc((100% - 48px) / 5)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+
+.mention {
+  grid-column: 2;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-dark);
+  font-size: 13px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: var(--pink-wash);
+}
+.mention:hover { text-decoration: underline; }
+.aiBadge {
+  margin-left: 6px;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 11px;
+  color: var(--accent-dark);
+  background: var(--pink-wash);
+}
+
+.commentText { margin: 6px 0 0; line-height: 1.7; color: var(--text); }
+.replyName { color: var(--accent-dark); font-weight: 550; }
+.actionLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.commentActions { display: flex; align-items: center; margin-left: auto; gap: 8px; }
+.commentActions > :is(button, a), .replyToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  min-width: 32px;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color .15s, color .15s;
+}
+.commentActions > :is(button, a):hover, .commentActions > button[aria-pressed='true'], .replyToggle:hover {
+  color: var(--accent-dark);
+  background: var(--pink-wash);
+}
+.replyToggle { padding-inline: 2px; font-size: 12px; }
+.replyTarget {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--pink-wash);
+  font-size: 13px;
+  color: var(--accent-dark);
+  border-radius: 0 7px 7px 0;
+}
+.replyTarget span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.replyTarget button { flex: none; margin-left: auto; color: var(--muted); }
+@media (max-width: 520px) {
+  .commentActions { gap: 3px; }
+  .commentActions > :is(button, a) { min-height: 36px; padding-inline: 5px; }
+}
+
+.commentSort {
+  display: flex;
+  align-items: center;
+  gap: clamp(5px, 1vw, 12px);
+  font-size: calc(clamp(17px, 2vw, 24px) * .75);
+  white-space: nowrap;
+  color: var(--muted);
+  margin-left: auto;
+}
+.commentSort span { opacity: .45; }
+.commentSort button { font: inherit; color: inherit; padding-block: 6px; }
+.commentSort button:hover, .commentSort button[aria-pressed='true'] { color: var(--accent-dark); font-weight: 600; }
+.replyList { overflow-anchor: none; display: flow-root; }
+.conversation button { color: var(--accent-dark); font-weight: 600; }

@@ -183,3 +183,73 @@ docker compose --profile media-tools run --rm --build worker -version
 `GET /api/health/live` 检查 NestJS 进程。`GET /api/health` 并行检查 PostgreSQL 查询、Redis PING 和两个 MinIO 桶，任何一项失败时返回 HTTP 503。
 "# Video-Playback" 
 "# Video-Playback" 
+
+## 服务端 AI SDK
+
+NestJS 的 `AiModule` 导出 `AiService`。业务模块导入 `AiModule` 后，通过构造函数注入 `AiService`。登录后在消息列表打开「yoho助手」即可测试。网页使用流式接口，Flutter 使用普通对话接口，会话仅在当前页面保留，最多携带最近 3 轮模型问答。未配置密钥时仅返回标注为测试回声的原文，配置后每个账号在单个服务进程内每分钟最多调用模型 10 次。
+
+本地开发编辑根目录 `.env`，使用 compose.yaml 部署时编辑 `.env.yoho`，修改后重启后端或重新创建服务容器。密钥仅填写在服务端实际使用的环境文件中。
+
+| AI_PROVIDER | 密钥 | 对话模型 | 接口根地址 |
+| --- | --- | --- | --- |
+| openai | OPENAI_API_KEY | OPENAI_MODEL | OPENAI_BASE_URL |
+| anthropic | ANTHROPIC_API_KEY | ANTHROPIC_MODEL | ANTHROPIC_BASE_URL |
+| deepseek | DEEPSEEK_API_KEY | DEEPSEEK_MODEL | DEEPSEEK_BASE_URL |
+| qwen | QWEN_API_KEY | QWEN_MODEL | QWEN_BASE_URL |
+| doubao | DOUBAO_API_KEY | DOUBAO_MODEL | DOUBAO_BASE_URL |
+| openai-compatible | AI_API_KEY | AI_CHAT_MODEL | AI_BASE_URL |
+
+- `AI_PROVIDER=auto` 按表格顺序使用首个已填密钥的服务商。指定名称后固定使用该服务商，调用失败时不会把对话发送给其他服务商。所有密钥留空时普通和流式对话使用测试回声。模型名称来自配置示例，请按账号可用模型调整。
+- `AI_EMBEDDING_PROVIDER` 可选 openai、qwen 或 openai-compatible，复用对应服务商的密钥和地址。将 `AI_EMBEDDING_MODEL` 设为该服务商的向量模型。
+- `AI_TIMEOUT_MS` 默认为 60000 毫秒。请求不自动重试，调用方可以传入 `AbortSignal` 取消请求。
+
+```ts
+const summary = await ai.generate({ system: '用一句话概括字幕', prompt: transcript });
+for await (const chunk of ai.stream({ prompt: question, signal })) {
+  onText(chunk);
+}
+const vectors = await ai.embed(subtitles, signal);
+```
+
+执行 `npm run test:ai` 编译后端并运行模拟测试，无需真实密钥。
+
+### 第二阶段接口
+
+三个接口均通过 POST 提交 JSON，需登录并带上 `X-Frame-Request: 1`。输入示例为 `{"prompt":"用一句话概括上文","history":[{"question":"介绍旅行路线","answer":"从札幌到小樽。"}]}`。问题最多 2000 个字符，可省略 history。
+
+| 路径 | 响应 |
+| --- | --- |
+| `/api/ai/chat`（兼容 `/api/messages/yoho`） | 返回 text 和 mode，mode 为 ai 或 echo |
+| `/api/ai/stream` | NDJSON，每行一条事件。delta 携带 text，done 携带 mode，error 表示中断。缺失 done 时不应保存为完整回答 |
+| `/api/ai/structured` | 返回 title、summary、keyPoints。需配置支持结构化输出的模型。缺少配置返回 503，生成失败或格式错误返回 502 |
+
+### 视频助手实际开发顺序
+
+1. AI SDK 统一封装，统一所有模型调用。
+2. AI 基础接口，提供普通对话、流式对话和结构化输出。
+3. 视频解析，使用 FFmpeg、Whisper 生成字幕时间轴。
+4. [yoho助手基础知识库](apps/server/yoho-knowledge.md) 当前由评论和私聊共享，修改后重启后端生效。后续 RAG 知识库，使用 LangChain、Embedding、Milvus。
+5. 智能问答，加入混合检索、Reranker 和引用。
+6. LangGraph，处理意图识别、多轮对话和工作流。
+7. 视频总结，生成分层摘要、章节和知识点。
+8. 多模态理解，支持 OCR、关键帧和视觉问答。
+9. 前端集成，在 Next.js 和 Flutter 接入完整视频助手。
+10. 性能优化，覆盖缓存、并发、成本和评测。
+
+### 第三阶段视频解析
+
+已发布的投稿视频支持手动生成字幕。投稿人或管理员在网页播放页选择“生成字幕”，完成后可在播放器控制栏开关字幕。内置样片和外站片源不参与解析。
+
+- 本机默认使用 whisper.cpp。Windows x64 在项目根目录运行 `npm run setup:whisper`，下载并校验 CPU 版程序和多语言 base 模型。也可在根目录 `.env` 指定 `WHISPER_CLI_PATH` 和 `WHISPER_MODEL_PATH` 两个绝对路径。FFmpeg 不在 PATH 时设置 `FFMPEG_PATH`。
+- Linux 容器只读挂载项目的 `.whisper` 目录。使用 Linux 版可执行文件 `.whisper/bin/whisper-cli` 和兼容模型 `.whisper/ggml-base.bin`，确保动态库可用。Windows 可执行文件不能在 Linux 容器内运行。
+- 若选择云端，将 `WHISPER_PROVIDER` 设为 `openai` 并填写单独的 `WHISPER_API_KEY`。生成字幕时会将音频片段提交到 OpenAI 的 whisper-1，可能产生费用。更改环境配置后重启后端。聊天服务的密钥不参与转写。
+
+FFmpeg 输出 16 kHz 单声道 PCM WAV，每片 10 分钟。单次任务最长处理 4 小时音频，执行超时 1 小时。Redis 限制一次只运行一个任务。进程退出后任务不会自动续跑，锁过期后可重新提交。原文件更换后使用新的字幕对象，不会读取旧字幕。
+
+| 请求 | 用途 |
+| --- | --- |
+| POST /api/videos/:id/transcript | 登录并携带 X-Frame-Request 请求头，启动任务或复用已生成字幕 |
+| GET /api/videos/:id/transcript | 查询 idle、processing、failed、ready 状态。ready 返回 cues，每条包含 startMs、endMs 和 text |
+| GET /api/videos/:id/transcript/captions.vtt | 获取可播放的 WebVTT 字幕，尚未生成时返回 404 |
+
+运行 `npm run test:transcript` 验证真实 FFmpeg 分片和模拟模型转写，无需云端密钥。

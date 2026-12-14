@@ -55,6 +55,9 @@ class ApiClient {
   Future<dynamic> patch(String path, {required Map<String, dynamic> data}) =>
       _request('PATCH', path, data: data);
 
+  Future<dynamic> put(String path, {Map<String, dynamic>? data}) =>
+      _request('PUT', path, data: data);
+
   Future<dynamic> delete(String path) => _request('DELETE', path);
 
   Future<void> uploadFile(
@@ -287,6 +290,7 @@ class ApiClient {
     final cancel = CancelToken();
     try {
       final url = resolve(path);
+      final assistant = path == '/api/messages/yoho';
       final request = _dio.requestUri<dynamic>(
         query == null ? url : url.replace(queryParameters: query),
         cancelToken: cancel,
@@ -296,7 +300,7 @@ class ApiClient {
           method: method,
           followRedirects: false,
           sendTimeout: upload ? const Duration(minutes: 5) : null,
-          receiveTimeout: upload ? const Duration(minutes: 3) : null,
+          receiveTimeout: upload ? const Duration(minutes: 3) : assistant ? const Duration(seconds: 70) : null,
           responseType: rangeProbe || binary ? ResponseType.stream : null,
           headers: {
             ...?headers,
@@ -310,7 +314,7 @@ class ApiClient {
       final response = await (upload
           ? request
           : request.timeout(
-              const Duration(seconds: 12),
+              Duration(seconds: assistant ? 75 : 12),
               onTimeout: () {
                 cancel.cancel();
                 throw const ApiException('连接 SoraPlay 超时，请重试。');

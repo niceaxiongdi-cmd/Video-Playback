@@ -8,5 +8,5 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   const { uid, tab } = await searchParams;
   const parsed = parseUid(uid);
   const selected = parsed === null ? undefined : formatUid(parsed);
-  return <Messages selected={selected} reviews={tab === 'reviews'} />;
+  return <Messages selected={tab === 'yoho' ? 'yoho' : selected} reviews={tab === 'reviews'} />;
 }

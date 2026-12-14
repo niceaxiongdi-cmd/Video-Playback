@@ -18,6 +18,10 @@ export function validUid(value: unknown) {
   return uid;
 }
 
+export function mutualFriends(userId: string): Prisma.UserWhereInput {
+  return { status: 'ACTIVE', id: { not: userId }, followers: { some: { followerId: userId } }, following: { some: { targetId: userId } } };
+}
+
 function selection(viewerId?: string) {
   return {
     ...chatUserSelection, bio: true,
@@ -35,6 +39,24 @@ function publicUser(user: Prisma.UserGetPayload<{ select: ReturnType<typeof sele
 export class UsersService {
   constructor(private readonly infrastructure: InfrastructureService) {}
   private get db() { return this.infrastructure.database; }
+
+  async mentions(viewerId: string, query: { q?: string; page?: string }) {
+    const q = typeof query.q === 'string' ? query.q.trim().slice(0, 80) : '';
+    const { page, pageSize, skip } = pagination(query.page, undefined, 30);
+    const uid = parseUid(q.replace(/^uid\s*/i, ''));
+    const where: Prisma.UserWhereInput = q ? {
+      status: 'ACTIVE', id: { not: viewerId }, followers: { some: { followerId: viewerId } },
+      OR: [
+        { displayName: { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' } },
+        ...(uid ? [{ uid }] : []),
+      ],
+    } : mutualFriends(viewerId);
+    const users = await this.db.user.findMany({
+      where, select: chatUserSelection, orderBy: [{ displayName: 'asc' }, { uid: 'asc' }],
+      skip, take: pageSize + 1,
+    });
+    return { items: users.slice(0, pageSize).map(chatUser), page, hasMore: users.length > pageSize };
+  }
 
   async search(query: { q?: string; page?: string; limit?: string; match?: string }, viewerId?: string) {
     const q = typeof query.q === 'string' ? query.q.trim().slice(0, 80) : '';

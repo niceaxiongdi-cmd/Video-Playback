@@ -64,6 +64,16 @@ final soraPlayTheme = ThemeData(
     shape: StadiumBorder(),
     showCheckmark: false,
   ),
+  tabBarTheme: const TabBarTheme(
+    indicatorSize: TabBarIndicatorSize.label,
+    indicatorColor: soraPink,
+    dividerColor: soraLine,
+    dividerHeight: 1,
+    labelColor: soraInk,
+    unselectedLabelColor: soraMuted,
+    labelStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+    unselectedLabelStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+  ),
   inputDecorationTheme: InputDecorationTheme(
     filled: true,
     fillColor: Colors.white,

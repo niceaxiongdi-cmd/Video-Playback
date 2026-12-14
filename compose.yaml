@@ -11,6 +11,32 @@ x-server: &server
     TZ: Asia/Shanghai
     API_HOST: 0.0.0.0
     API_PORT: 4000
+    WHISPER_PROVIDER: ${WHISPER_PROVIDER:-local}
+    WHISPER_CLI_PATH: ${WHISPER_CLI_PATH:-}
+    WHISPER_MODEL_PATH: ${WHISPER_MODEL_PATH:-}
+    WHISPER_API_KEY: ${WHISPER_API_KEY:-}
+    AI_PROVIDER: ${AI_PROVIDER:-auto}
+    AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-60000}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5-mini}
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
+    ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com/v1}
+    DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+    DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
+    DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+    QWEN_API_KEY: ${QWEN_API_KEY:-}
+    QWEN_MODEL: ${QWEN_MODEL:-qwen-plus}
+    QWEN_BASE_URL: ${QWEN_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+    DOUBAO_API_KEY: ${DOUBAO_API_KEY:-}
+    DOUBAO_MODEL: ${DOUBAO_MODEL:-}
+    DOUBAO_BASE_URL: ${DOUBAO_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
+    AI_API_KEY: ${AI_API_KEY:-}
+    AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
+    AI_BASE_URL: ${AI_BASE_URL:-}
+    AI_EMBEDDING_PROVIDER: ${AI_EMBEDDING_PROVIDER:-openai}
+    AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-text-embedding-3-small}
     SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
     SESSION_JWT_SECRET: ${SESSION_JWT_SECRET:-}
     AUTH_CODE_DELIVERY: provider
@@ -102,6 +128,8 @@ services:
 
   server:
     <<: *server
+    volumes:
+      - ./.whisper:/app/.whisper:ro
     restart: unless-stopped
     depends_on:
       init:

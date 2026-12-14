@@ -2,6 +2,7 @@
 
 import { useAccount } from '@/lib/account';
 import { useLibrary } from '@/lib/local-library';
+import { CommentTime } from './comment-time';
 import { OnlineComments } from './online-comments';
 
 export function Comments({ videoId, persisted, count, onCount }: { videoId: string; persisted: boolean; count: number | null; onCount: (count: number) => void }) {
@@ -24,7 +25,7 @@ function LocalCommentHistory({ videoId }: { videoId: string }) {
         <span className="comment-avatar">{Array.from(author)[0]}</span>
         <div>
           <strong>{author}</strong>
-          <time dateTime={new Date(createdAt).toISOString()}>{new Date(createdAt).toLocaleDateString('zh-CN')}</time>
+          <CommentTime value={createdAt} />
           <p>{text}</p>
         </div>
       </li>)}

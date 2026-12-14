@@ -2,7 +2,10 @@ import 'dart:io';
 import '../core/api_client.dart';
 import '../models/account.dart';
 import '../models/auth.dart';
+import '../models/favorite_folder.dart';
 import '../models/inbox.dart';
+import '../models/video_comment.dart';
+import '../models/video_engagement.dart';
 import '../models/video_summary.dart';
 import '../models/video_playback.dart';
 
@@ -34,6 +37,13 @@ class SoraPlayService {
   Map<String, String> posterHeaders(String path) => _api.posterHeaders(path);
 
   void close() => _api.close();
+
+  Future<({String text, bool echo})> askYoho(
+      String prompt, List<Map<String, String>> history) async {
+    final reply = await _api.post('/api/messages/yoho',
+        data: {'prompt': prompt, 'history': history}) as Map;
+    return (text: reply['text'] as String, echo: reply['mode'] == 'echo');
+  }
 
   Future<bool> checkConnection() async {
     try {
@@ -183,6 +193,78 @@ class SoraPlayService {
         .take(30)
         .toList();
   }
+
+  String watchUrl(String id) {
+    final base = _api.baseUrl;
+    final web = base.port == 4000 ? base.replace(port: 3000) : base;
+    return web.resolve('/watch/${Uri.encodeComponent(id)}').toString();
+  }
+
+  Future<VideoEngagement> engagement(String id) async =>
+      VideoEngagement.fromJson(await _api.get('/api/videos/$id/engagement')
+          as Map<String, dynamic>);
+
+  Future<VideoEngagement> setLike(String id, bool liked) async =>
+      VideoEngagement.fromJson(await _api.patch('/api/videos/$id/like',
+          data: {'liked': liked}) as Map<String, dynamic>);
+
+  Future<VideoEngagement> registerShare(String id) async =>
+      VideoEngagement.fromJson(await _api.post('/api/videos/$id/share')
+          as Map<String, dynamic>);
+
+  Future<List<FavoriteFolder>> favoriteFolders() async {
+    final body = await _api.get('/api/favorite-folders') as List;
+    return body
+        .cast<Map<String, dynamic>>()
+        .map(FavoriteFolder.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<FavoriteFolder> createFavoriteFolder(String name) async =>
+      FavoriteFolder.fromJson(await _api.post('/api/favorite-folders',
+          data: {'name': name}) as Map<String, dynamic>);
+
+  Future<void> setFavoriteFolderVideo(
+          String folderId, String videoId, bool saved) =>
+      _api.put('/api/favorite-folders/$folderId/videos',
+          data: {'videoId': videoId, 'saved': saved});
+
+  Future<VideoCommentPage> comments(String videoId,
+          {int page = 1, String? parentId, int? limit, String sort = 'likes', String? conversation}) async =>
+      VideoCommentPage.fromJson(await _api.get(
+          '/api/videos/$videoId/comments',
+          query: {
+            'page': '$page',
+            if (limit != null) 'limit': '$limit',
+            'sort': sort,
+            if (conversation != null) 'conversation': conversation,
+            if (parentId != null) 'parentId': parentId,
+          }) as Map<String, dynamic>);
+
+  Future<VideoComment> addComment(String videoId, String body,
+          {String? parentId}) async =>
+      VideoComment.fromJson(await _api.post('/api/videos/$videoId/comments',
+          data: {'body': body, if (parentId != null) 'parentId': parentId})
+          as Map<String, dynamic>);
+
+  Future<({List<ChatPeer> items, bool hasMore})> mentionUsers(String query, int page) async {
+    final data = await _api.get('/api/users/mentions', query: {'q': query, 'page': page});
+    return (
+      items: (data['items'] as List).cast<Map<String, dynamic>>().map(ChatPeer.fromJson).toList(),
+      hasMore: data['hasMore'] == true,
+    );
+  }
+
+  Future<String?> assistantCommentStatus(String videoId, String id) async {
+    final data = await _api.get('/api/videos/$videoId/comments/$id/assistant');
+    return data['status'] as String?;
+  }
+
+  Future<CommentReactionResult> reactToComment(
+          String videoId, String commentId, String? reaction) async =>
+      CommentReactionResult.fromJson(await _api.patch(
+          '/api/videos/$videoId/comments/$commentId/reaction',
+          data: {'reaction': reaction}) as Map<String, dynamic>);
 
   Future<List<VideoSummary>> myVideos() async =>
       _videoList(await _api.get('/api/videos/mine'));

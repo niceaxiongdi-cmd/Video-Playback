@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'yoho_screen.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import '../../common/video_tile.dart';
@@ -142,6 +143,20 @@ class _InboxState extends State<_Inbox> {
                   ),
                 ),
               ),
+              if (!reviews)
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: soraBlush,
+                    foregroundColor: soraPink,
+                    child: Icon(Icons.smart_toy_outlined),
+                  ),
+                  title: const Text('yoho助手'),
+                  subtitle: const Text('AI 智能助手 · 测试中'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => YohoScreen(service: widget.service),
+                  )),
+                ),
               Expanded(
                 child: reviews
                     ? _InboxList<ReviewNotice>(

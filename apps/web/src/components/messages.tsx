@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { useMessageConnection, useReviewUpdates } from '@/lib/message-connection';
+import { YohoLink, YohoThread } from './yoho-thread';
 import { AccountAvatar } from './account-avatar';
 import styles from './messages.module.css';
 
@@ -72,6 +73,7 @@ export function MessageMenu() {
       {viewer && <Link className={styles.row} href="/messages?tab=reviews" onClick={() => setOpen(false)}>
         <ClipboardCheck size={17} aria-hidden="true" />审核通知{reviewUnread > 0 && <small>{reviewUnread} 条未读</small>}
       </Link>}
+      {viewer && <YohoLink close={() => setOpen(false)} />}
       {!viewer ? <p>登录后查看私信。</p> : error ? <p role="alert">{error}</p> : !items ? <p role="status">正在加载…</p> : items.length ?
         <ul>{items.map((item) => <li key={item.sender.uid}>
           <Link className={styles.row} href={`/messages?uid=${item.sender.uid}`} onClick={() => setOpen(false)}>
@@ -111,19 +113,21 @@ export function Messages({ selected, reviews = false }: { selected?: string; rev
           onNavigate={() => { if (reviews) setReviewVisits((visits) => visits + 1); }}>
           <ClipboardCheck size={18} aria-hidden="true" />审核通知
         </Link>
+        {user && <YohoLink selected={selected === 'yoho'} />}
         {error && <p className="form-status" role="alert">{error}</p>}
         {!conversations && !error ? <p className="muted" role="status">正在加载会话…</p> : conversations?.items.length ?
           <ul>{conversations.items.map(({ peer, latest }) => <li key={peer.uid}>
             <Link className={styles.row} href={`/messages?uid=${peer.uid}`} aria-current={!reviews && selected === peer.uid ? 'page' : undefined} scroll={false}>
               <Person person={peer} summary={latest.body} date={latest.createdAt} />
             </Link>
-          </li>)}</ul> : !error && <p className="muted">暂无会话。</p>}
+          </li>)}</ul> : !error && <p className="muted">暂无其他私信。</p>}
         {(page > 1 || conversations?.hasMore) && <div className="form-actions">
           <button className="button button-subtle" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</button>
           <button className="button button-subtle" type="button" disabled={!conversations?.hasMore} onClick={() => setPage(page + 1)}>下一页</button>
         </div>}
       </aside>
       {reviews && user ? <ReviewNotices key={user.id} viewer={user.id} visits={reviewVisits} /> :
+        user && selected === 'yoho' ? <YohoThread key={user.id} /> :
         user && selected && user.uid !== selected ? <ChatThread key={`${user.uid}:${selected}`} uid={selected} self={user.uid} /> :
         <div className={styles.empty}><MessageCircle size={36} aria-hidden="true" /><h2>选择一个会话</h2><p>搜索昵称或 UID，在用户主页发起私信。</p><Link className="button button-subtle" href="/search">搜索用户</Link></div>}
     </div>

@@ -81,6 +81,9 @@ export interface VideoSearchFilters {
 export interface VideoEngagement {
   liked: boolean;
   likeCount: number;
+  favoriteCount: number;
+  shareCount: number;
+  favorited: boolean;
 }
 
 export interface CatalogTerm {
@@ -99,9 +102,25 @@ export interface VideoComment {
   id: string;
   parentId: string | null;
   body: string;
-  author: { id: string; displayName: string };
+  author: { id: string; displayName: string; isAssistant?: boolean };
+  assistantStatus?: 'pending' | 'answered' | 'failed' | null;
+  assistantForId?: string | null;
+  hasConversation?: boolean;
+  replyToId?: string | null;
+  replyToName?: string | null;
   createdAt: string;
   replyCount: number;
+  likeCount: number;
+  dislikeCount: number;
+  reaction: VideoCommentReaction | null;
+}
+
+export type VideoCommentReaction = 'like' | 'dislike';
+
+export interface VideoCommentReactionResult {
+  likeCount: number;
+  dislikeCount: number;
+  reaction: VideoCommentReaction | null;
 }
 
 export interface VideoCommentPage extends PageResult<VideoComment> {

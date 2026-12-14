@@ -1,0 +1,124 @@
+import {
+  BadGatewayException, BadRequestException, Body, Controller, Header, HttpCode,
+  HttpException, Post, Req, Res,
+} from '@nestjs/common';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { z } from 'zod';
+import { AuthService, requireAppRequest } from '../auth.service.js';
+import { answerTokens, boldName, plain, yohoPrompt } from './yoho-text.js';
+import { echoOnly } from './models.js';
+import { AiService, type AiRequest } from './ai.service.js';
+
+const question = z.string().trim().min(1).max(2000);
+const input = z.object({
+  prompt: question,
+  history: z.array(z.object({ question, answer: z.string().trim().min(1).max(4000) })).max(3).default([]),
+});
+const outline = z.object({
+  title: z.string().min(1),
+  summary: z.string().min(1),
+  keyPoints: z.array(z.string().min(1)).min(1).max(8),
+});
+// A model token boundary can fall inside either pair of asterisks.
+export async function* plainChunks(chunks: AsyncIterable<string>) {
+  let pending = '';
+  for await (const chunk of chunks) {
+    const text = plain(pending + chunk);
+    let keep = Math.min(boldName.length - 1, text.length);
+    while (keep && !text.endsWith(boldName.slice(0, keep))) keep--;
+    const end = text.length - keep;
+    pending = text.slice(end);
+    if (end) yield text.slice(0, end);
+  }
+  if (pending) yield pending;
+}
+
+const echo = (prompt: string) => '测试回声（未连接 AI 模型）\n' + prompt;
+
+@Controller()
+export class YohoController {
+  private readonly active = new Set<string>();
+  private readonly counts = new Map<string, number>();
+  private minute = 0;
+
+  constructor(private readonly auth: AuthService, private readonly ai: AiService) {}
+
+  private async run<T>(request: IncomingMessage, body: unknown, action: (params: AiRequest) => Promise<T>) {
+    requireAppRequest(request);
+    const { id } = await this.auth.requireAccount(request);
+    const parsed = input.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('请输入 1 至 2000 个字符，并检查对话记录。');
+    const minute = Math.floor(Date.now() / 60000);
+    if (minute !== this.minute) {
+      this.counts.clear();
+      this.minute = minute;
+    }
+    const count = this.counts.get(id) ?? 0;
+    if (this.active.has(id) || count >= 10) throw new HttpException('请求过于频繁，请稍后重试。', 429);
+    this.active.add(id);
+    this.counts.set(id, count + 1);
+    try {
+      return await action({ ...parsed.data, system: yohoPrompt('chat'), maxOutputTokens: answerTokens });
+    } finally {
+      this.active.delete(id);
+    }
+  }
+
+  @Post(['ai/chat', 'messages/yoho'])
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  reply(@Req() request: IncomingMessage, @Body() body: unknown) {
+    return this.run(request, body, async params => {
+      if (echoOnly()) return { mode: 'echo', text: echo(params.prompt) };
+      const text = plain(await this.ai.generate(params));
+      if (!text.trim()) throw new BadGatewayException('模型没有返回文字，请重试。');
+      return { mode: 'ai', text };
+    });
+  }
+
+  @Post('ai/structured')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  structured(@Req() request: IncomingMessage, @Body() body: unknown) {
+    return this.run(request, body, params => this.ai.structured({
+      ...params, system: '仅依据用户提供的文字整理标题、摘要和 1 到 8 条要点，不补充未提供的事实。',
+    }, outline));
+  }
+
+  @Post('ai/stream')
+  @HttpCode(200)
+  stream(@Req() request: IncomingMessage, @Body() body: unknown, @Res() response: ServerResponse) {
+    return this.run(request, body, async params => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      if (response.destroyed) return;
+      response.once('close', cancel);
+      const mode = echoOnly() ? 'echo' : 'ai';
+      const line = (event: object) => JSON.stringify(event) + '\n';
+      try {
+        const chunks = mode === 'ai' ? plainChunks(this.ai.stream({ ...params, signal: controller.signal })) : [echo(params.prompt)];
+        let hasText = false;
+        for await (const text of chunks) {
+          if (controller.signal.aborted) return;
+          if (!response.headersSent) {
+            response.writeHead(200, {
+              'Content-Type': 'application/x-ndjson; charset=utf-8',
+              'Cache-Control': 'private, no-store, no-transform',
+              'X-Accel-Buffering': 'no',
+            });
+          }
+          if (text.trim()) hasText = true;
+          response.write(line({ type: 'delta', text }));
+        }
+        if (!hasText) throw new BadGatewayException('模型没有返回文字，请重试。');
+        response.end(line({ type: 'done', mode }));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (!response.headersSent) throw error;
+        response.end(line({ type: 'error', message: '回复中断，请重试。' }));
+      } finally {
+        response.off('close', cancel);
+      }
+    });
+  }
+}

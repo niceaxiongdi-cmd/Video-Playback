@@ -27,7 +27,9 @@ async function errorMessage(response: Response) {
   return response.status === 413 ? '视频最大支持 100 MiB。' : '服务暂时无法处理此操作，请稍后重试。';
 }
 
-export async function api<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal };
+
+async function requestApi(path: string, options: RequestOptions): Promise<Response> {
   const { method = 'GET', body, signal } = options;
   const binary = body instanceof Blob;
   const headers = new Headers();
@@ -51,8 +53,45 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     if (response.status === 401 && !signal?.aborted) window.dispatchEvent(new Event(sessionExpiredEvent));
   }
   if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
+  return response;
+}
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await requestApi(path, options);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+export async function streamYoho(body: unknown, signal: AbortSignal, update: (text: string) => void) {
+  const response = await requestApi('/ai/stream', { method: 'POST', body, signal });
+  if (!response.body) throw new Error('未收到回复，请重试。');
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let text = '';
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += chunk.value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'done' && (event.mode === 'ai' || event.mode === 'echo') && text.trim()) {
+          return { text, mode: event.mode as 'ai' | 'echo' };
+        }
+        if (event.type !== 'delta' || typeof event.text !== 'string') throw new Error();
+        text += event.text;
+        update(text);
+      }
+    }
+  } catch {
+    throw new Error('回复中断，请重试。');
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  throw new Error('回复不完整，请重试。');
 }
 
 export async function uploadSource(id: string, file: File, type: string, progress: (percent: number) => void) {

@@ -8,3 +8,5 @@ packages/database/src/generated
 .env
 .env.*
 !.env.example
+
+.whisper/

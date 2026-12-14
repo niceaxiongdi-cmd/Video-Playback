@@ -72,3 +72,4 @@
   .voice[data-playing='true'] g path { animation: none; }
   .voice[data-playing='true'] { color: var(--pink, #e26999); }
 }
+.yohoAvatar { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; color: var(--accent); background: var(--pink-wash); }

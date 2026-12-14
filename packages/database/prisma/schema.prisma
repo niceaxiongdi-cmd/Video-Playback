@@ -81,6 +81,7 @@ model User {
   sentMessages DirectMessage[] @relation("SentMessages")
   receivedMessages DirectMessage[] @relation("ReceivedMessages")
   videoReviewNotices VideoReviewNotice[]
+  commentReactions CommentReaction[]
 
   @@index([roleId])
 }
@@ -225,21 +226,47 @@ model Comment {
   id        String    @id @default(uuid()) @db.Uuid
   videoId   String?   @db.Uuid
   threadKey String    @db.VarChar(80)
-  authorId  String    @db.Uuid
+  authorId  String?   @db.Uuid
+  assistantForId String? @unique @db.Uuid
+  assistantStatus String? @db.VarChar(10)
+  assistantFor Comment? @relation("YohoAnswer", fields: [assistantForId], references: [id], onDelete: Cascade)
+  assistantReply Comment? @relation("YohoAnswer")
+  replyToId String? @db.Uuid
+  replyTo Comment? @relation("CommentTarget", fields: [replyToId], references: [id], onDelete: SetNull)
+  targetedReplies Comment[] @relation("CommentTarget")
   parentId  String?   @db.Uuid
   body      String
   createdAt DateTime  @default(now())
   deletedAt DateTime?
   video     Video?    @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  author    User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  author    User?     @relation(fields: [authorId], references: [id], onDelete: Restrict)
   parent    Comment?  @relation("CommentReplies", fields: [parentId, threadKey], references: [id, threadKey], onDelete: NoAction)
   replies   Comment[] @relation("CommentReplies")
+  reactions CommentReaction[]
 
   @@unique([id, threadKey])
   @@index([threadKey, parentId, createdAt, id])
   @@index([parentId, threadKey])
+  @@index([replyToId])
   @@index([videoId])
   @@index([authorId])
+}
+
+model CommentReaction {
+  userId    String   @db.Uuid
+  commentId String   @db.Uuid
+  value     Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([userId, commentId])
+  @@index([commentId, value])
+}
+
+model VideoStat {
+  videoKey   String @id @db.VarChar(80)
+  shareCount Int    @default(0)
 }
 
 model Like {

@@ -1,16 +1,25 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { resolve } from 'node:path';
 import { AppModule } from './app.module.js';
 import { MessageSocket } from './message-socket.js';
 
 async function bootstrap() {
   const envFile = resolve(__dirname, '../../../.env');
-  if (existsSync(envFile)) process.loadEnvFile(envFile);
-
   const development = process.env.FRAME_DEV === '1';
+  if (existsSync(envFile)) {
+    process.loadEnvFile(envFile);
+    // The dev launcher retains the previous .env values across nodemon restarts.
+    if (development) {
+      const local = parseEnv(readFileSync(envFile, 'utf8'));
+      for (const [name, value] of Object.entries(local)) {
+        if (/^(AI|OPENAI|ANTHROPIC|DEEPSEEK|QWEN)_/.test(name)) process.env[name] = value;
+      }
+    }
+  }
   const app = await NestFactory.create(AppModule, development ? { logger: ['error', 'warn'] } : {});
   app.setGlobalPrefix('api');
   app.get(MessageSocket).attach(app.getHttpServer());

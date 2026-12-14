@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@platform/database';
 import type { Account, CatalogTerm, PageResult, VideoCategory, VideoEngagement, VideoEpisode, VideoRecommendationCandidates, VideoRecord } from '@platform/shared';
 import { isAdministrator } from '@platform/shared/account-role.js';
+import { builtInVideoIds } from '@platform/shared/built-in-video-ids.js';
+import { openFilms } from '@platform/shared/open-films.js';
 import { randomSample, recommendationLimit } from '@platform/shared/recommendation-sample.js';
 import { formatUid } from '@platform/shared/user-uid.js';
 import { randomUUID } from 'node:crypto';
@@ -22,6 +24,14 @@ const coverExtensions = new Map([['image/jpeg', 'jpg'], ['image/png', 'png'], ['
 const categories: Record<VideoCategory, string> = { 旅行: 'travel', 自然: 'nature', 城市: 'city', 动画: 'animation', 生活: 'life', 科技: 'technology' };
 const editable = ['DRAFT', 'REJECTED'] as const;
 const latestSource = { where: { kind: 'SOURCE' }, orderBy: { createdAt: 'desc' }, take: 1 } as const;
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const catalogIds = new Set([...Object.values(builtInVideoIds), ...openFilms.map(({ id }) => id)]);
+
+function catalogKey(id: string) {
+  if (typeof id !== 'string' || !id || id.length > 80) throw new BadRequestException('无效的视频编号。');
+  return uuid.test(id) ? id.toLowerCase() : id;
+}
+
 const posterPrefix = (id: string) => id + '/poster-';
 const posterKey = (id: string, sourceId: string) => posterPrefix(id) + sourceId + '.jpg';
 const listing = {
@@ -293,23 +303,62 @@ export class VideoService {
   }
 
   async engagement(id: string, viewerId?: string): Promise<VideoEngagement> {
-    const video = await this.db.video.findFirst({ where: { id, status: 'PUBLISHED', deletedAt: null }, select: {
-      _count: { select: { likes: true } }, likes: { where: { userId: { in: viewerId ? [viewerId] : [] } }, select: { userId: true } },
-    } });
-    if (!video) throw new NotFoundException('视频未找到。');
-    return { liked: video.likes.length > 0, likeCount: video._count.likes };
+    const key = catalogKey(id);
+    return this.db.$transaction(async (tx) => {
+      let likeCount = 0;
+      let liked = false;
+      if (uuid.test(key)) {
+        const video = await tx.video.findFirst({
+          where: { id: key, status: 'PUBLISHED', deletedAt: null },
+          select: {
+            _count: { select: { likes: true } },
+            likes: { where: { userId: { in: viewerId ? [viewerId] : [] } }, select: { userId: true } },
+          },
+        });
+        if (!video) throw new NotFoundException('视频未找到。');
+        likeCount = video._count.likes;
+        liked = video.likes.length > 0;
+      } else if (!catalogIds.has(key)) {
+        throw new NotFoundException('视频未找到。');
+      }
+      const [favoriteCount, shares, mine] = await Promise.all([
+        tx.favoriteFolderItem.count({ where: { videoKey: key } }),
+        tx.videoStat.findUnique({ where: { videoKey: key }, select: { shareCount: true } }),
+        viewerId ? tx.favoriteFolderItem.count({ where: { videoKey: key, folder: { userId: viewerId } } }) : 0,
+      ]);
+      return { liked, likeCount, favoriteCount, shareCount: shares?.shareCount ?? 0, favorited: mine > 0 };
+    });
   }
 
   async setLike(id: string, userId: string, liked: unknown): Promise<VideoEngagement> {
     if (typeof liked !== 'boolean') throw new BadRequestException('点赞状态无效。');
+    if (!uuid.test(id)) {
+      if (!catalogIds.has(id)) throw new NotFoundException('视频未找到。');
+      return this.engagement(id, userId);
+    }
     return this.db.$transaction(async (tx) => {
       const video = await tx.video.findFirst({ where: { id, status: 'PUBLISHED', deletedAt: null }, select: { id: true } });
       if (!video) throw new NotFoundException('视频未找到。');
       const like = { userId, videoId: id };
       if (liked) await tx.like.createMany({ data: like, skipDuplicates: true });
       else await tx.like.deleteMany({ where: like });
-      return { liked, likeCount: await tx.like.count({ where: { videoId: id } }) };
+      return this.engagement(id, userId);
     });
+  }
+
+  async recordShare(id: string, viewerId?: string): Promise<VideoEngagement> {
+    const key = catalogKey(id);
+    if (!uuid.test(key) && !catalogIds.has(key)) throw new NotFoundException('视频未找到。');
+    if (uuid.test(key)) {
+      const video = await this.db.video.findFirst({ where: { id: key, status: 'PUBLISHED', deletedAt: null }, select: { id: true } });
+      if (!video) throw new NotFoundException('视频未找到。');
+    }
+    await this.db.videoStat.upsert({
+      where: { videoKey: key },
+      update: { shareCount: { increment: 1 } },
+      create: { videoKey: key, shareCount: 1 },
+    });
+    return this.engagement(key, viewerId);
   }
 
   async recordClick(id: string) {
