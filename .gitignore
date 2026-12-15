@@ -9,3 +9,8 @@ packages/database/src/generated/
 apps/web/next-env.d.ts
 
 .whisper/
+.rag-dev/
+.flutter-sdk/
+.task-tmp/
+**/__pycache__/
+**/.pytest_cache/

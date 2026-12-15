@@ -1,5 +1,12 @@
 import { Module } from '@nestjs/common';
+import { AiUsageController } from './ai/usage.controller.js';
+import { VideoVisualController, VideoVisualService } from './video-visual.js';
+import { MediaJobs } from './ai/media-jobs.js';
+import { VideoSummaryController, VideoSummaryService } from './video-summary.js';
 import { TranscriptController, TranscriptService } from './video-transcript.js';
+import { ActivityService } from './ai/activity.service.js';
+import { DialogueService } from './ai/dialogue.service.js';
+import { DialogueStore } from './ai/dialogue-store.js';
 import { YohoController } from './ai/yoho.controller.js';
 import { AiModule } from './ai/ai.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -25,7 +32,7 @@ import { FavoriteFoldersService } from './favorite-folders.service.js';
 
 @Module({
   imports: [AiModule],
-  controllers: [TranscriptController, YohoController, HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController, UsersController, AdminUsersController, MessagesController, CinemaController, FavoriteFoldersController],
-  providers: [TranscriptService, InfrastructureService, AuthService, AuthCodeService, VideoService, VideoRenditionsService, CommentAssistantService, CommentService, UsersService, MessagesService, MessageSocket, CinemaService, FavoriteFoldersService],
+  controllers: [AiUsageController, VideoVisualController, VideoSummaryController, TranscriptController, YohoController, HealthController, AuthController, VideoController, VideoReviewController, CatalogController, CommentController, UsersController, AdminUsersController, MessagesController, CinemaController, FavoriteFoldersController],
+  providers: [VideoVisualService, VideoSummaryService, MediaJobs, DialogueService, DialogueStore, ActivityService, TranscriptService, InfrastructureService, AuthService, AuthCodeService, VideoService, VideoRenditionsService, CommentAssistantService, CommentService, UsersService, MessagesService, MessageSocket, CinemaService, FavoriteFoldersService],
 })
 export class AppModule {}

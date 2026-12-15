@@ -100,6 +100,7 @@ test('background job stores timeline by source and releases the lock', async t =
   ], { windowsHide: true });
   const clip = await readFile(path);
   const objects = new Map();
+  const leases = new Map();
   const released = Promise.withResolvers();
   const service = new TranscriptService({
     database: { video: { findFirst: async () => ({
@@ -117,8 +118,10 @@ test('background job stores timeline by source and releases the lock', async t =
     },
     redis: {
       mget: async () => [null, null],
-      set: async () => 'OK',
-      eval: async () => released.resolve(),
+      get: async key => leases.get(key) ?? null,
+      set: async (key, value) => { leases.set(key, value); return 'OK'; },
+      del: async key => leases.delete(key),
+      eval: async () => { released.resolve(); return 1; },
     },
   }, { configure: async () => async () => [{ startSecond: 0, endSecond: 1, text: '你好' }] });
   assert.equal((await service.status('video')).status, 'idle');

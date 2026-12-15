@@ -129,6 +129,16 @@ const { values } = parseArgs({
 if (!webOnly) {
   const apiOrigin = process.env.API_ORIGIN ?? `http://127.0.0.1:${process.env.API_PORT ?? 4000}`;
   const authHealth = new URL('/api/health/auth', apiOrigin);
+  if (windows && process.env.YOHO_LOCAL_VISION === '1') {
+    const ready = await fetch('http://127.0.0.1:11438/health', { signal: AbortSignal.timeout(1500) }).catch(() => null);
+    if (!ready) {
+      const vision = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', 'scripts/start-yoho-vision.ps1', '-WaitForExit'],
+        { windowsHide: true, stdio: 'inherit' });
+      if (vision.pid) children.add(vision);
+      vision.on('error', () => console.warn('[vision] Could not start local visual inference.'));
+      vision.on('exit', () => children.delete(vision));
+    }
+  }
   run('api', 'dev:server');
   console.log('[api] Waiting for sign-in services before starting the website.');
   if (!await waitForReady(authHealth, Date.now() + 120_000) && !stopping) {

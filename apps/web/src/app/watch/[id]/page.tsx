@@ -6,6 +6,8 @@ import { Player } from '@/components/player';
 import { FilmSource } from '@/components/film-source';
 import { WatchEngagement } from '@/components/watch-engagement';
 import { WatchSidebar } from '@/components/watch-sidebar';
+import { VideoAnalysis } from '@/components/video-analysis';
+import { VideoVisual } from '@/components/video-visual';
 import { creatorHref, formatViews, mascotArtwork, videos } from '@/lib/catalog';
 import { getCatalogVideo, getPublicEpisodes, getWatchRecommendations } from '@/lib/server-catalog';
 import { WatchPlayback } from '@/lib/watch-playback';
@@ -40,6 +42,8 @@ export default async function WatchPage({ params }: WatchPageProps) {
             </div>}
           >
             <Player key={video.id} video={video} />
+            {video.creatorUid && <VideoAnalysis key={'summary-' + video.id} id={video.id} />}
+            {video.creatorUid && <VideoVisual key={'visual-' + video.id} id={video.id} />}
             <header className="watch-heading">
               <h1>{video.title}{episodeLabel && <span>{episodeLabel}</span>}</h1>
               {video.views !== undefined && <div className="watch-meta"><span><Play size={13} /> {formatViews(video.views)} 次观看</span></div>}

@@ -1,0 +1,501 @@
+{
+  "at": "2026-12-15T05:42:22.628Z",
+  "model": "deepseek / deepseek-v4-flash",
+  "workflow": "LangGraph phase 6, actor-scoped Redis state, reference-only memory",
+  "generationMaxOutputTokens": 4096,
+  "retrieval": "actual Milvus RAG",
+  "accounts": "fictitious, no production data or writes",
+  "scenarios": [
+    {
+      "id": "password-recovery",
+      "title": "忘记密码与验证方式追问",
+      "turns": [
+        {
+          "question": "我密码忘了，登录不进去",
+          "answer": "密码忘了可以走找回流程，按下面操作：\n\n1. 在登录页点“忘记密码”，选择“手机号找回”或“邮箱找回”，输入账号绑定的手机号或邮箱。\n2. 收到验证码后，填写验证码、新密码和确认密码，点“重置密码”，成功后用新密码登录 [1]。\n\n几个注意点：页面提示已发送，不代表这个联系方式一定关联着有效账号；如果没收到，先检查输入是否正确、垃圾邮件箱和页面倒计时，不要连续重复请求 [1]。\n\n另外，如果你只是急着登录，登录页也支持手机号验证码登录，但它和密码登录是不同选项，填错选项不会成功 [2]。\n\n如果原来的手机号或邮箱已经停用、收不到验证码，资料里只写了在个人中心“账号设置”里绑定或换绑联系方式，而这一步需要先登录进去 [5]；未登录状态下怎么处理，现有资料没有说明，这块我无法给出确切入口。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "忘记密码",
+              "找回密码",
+              "重置密码"
+            ]
+          },
+          "elapsedMs": 13826
+        },
+        {
+          "question": "能用邮箱找回吗",
+          "answer": "可以，前提是这个账号已经绑定了邮箱。找回密码时选择“邮箱找回”，输入绑定的邮箱，收到验证码后填写验证码、新密码和确认密码，再点“重置密码” [1]。\n\n几个细节：\n\n- 邮箱密码登录和手机号验证码登录是不同选项，重置完密码后要用邮箱密码登录，就得选邮箱密码那一项 [2]。\n- 收不到邮件时，先核对邮箱是否填对，再看垃圾邮件和页面倒计时，不要连续重复请求 [1]。\n- 如果不知道该账号有没有绑定邮箱，可以先回想注册时用的是邮箱还是手机号，因为注册支持这两种方式 [3]。\n\n上一轮我在结尾引用了 ，这个编号不在我手头的资料里，是我的笔误，对应的内容应是“绑定或换绑联系方式” [4]。不过那一步同样需要登录后才能进“账号设置”操作，未登录状态下的处理方式资料里没有写明。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "我密码忘了，登录不进去"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "邮箱",
+              "邮件"
+            ]
+          },
+          "elapsedMs": 6431
+        },
+        {
+          "question": "验证码一直收不到怎么办",
+          "answer": "验证码收不到，按资料能确定的部分，先这样排查：\n\n1. 核对填写的手机号或邮箱是否就是账号绑定的那个。找回密码时页面提示“已发送”，并不代表这个联系方式一定关联着有效账号 [1]。\n2. 看垃圾邮件箱或拦截记录（邮箱找回时）；同时看页面上的倒计时，倒计时没结束前不要连续重复请求 [1]。\n3. 注意验证码有效期是 5 分钟，超时就要重新获取 [3]。\n4. 短信或邮件能不能送达，取决于服务实际的发送配置 [3]，所以偶尔延迟或发不出去不一定是操作问题。\n\n有两个地方资料没有写明，我不能凭空补：一是重发有没有次数或频率限制的具体数值，二是收不到验证码时站内有没有人工客服或申诉入口。这两点建议你在登录或找回密码页面看看有没有相关提示或帮助入口，或者换个时间段再试一次。\n\n另外提醒一句：验证码只填在对应的验证页面，不要发到聊天、评论区或发给任何人；yoho助手不读取联系方式，也不能代收验证码或代替你完成换绑 [3][4]。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "我密码忘了，登录不进去",
+            "能用邮箱找回吗"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "垃圾",
+              "检查",
+              "倒计时",
+              "配置",
+              "绑定"
+            ]
+          },
+          "elapsedMs": 7095
+        }
+      ],
+      "retrievalRequests": [
+        {
+          "question": "找回密码和验证码\n当前问题：我密码忘了，登录不进去",
+          "status": 200,
+          "collection": "yoho_kb_0774348c276dc168f04cc667",
+          "routes": 4,
+          "candidates": 20,
+          "elapsedMs": 2717,
+          "hits": [
+            {
+              "title": "找回密码",
+              "score": 0.7789857983589172
+            },
+            {
+              "title": "密码登录和验证码登录",
+              "score": 0.7248703241348267
+            },
+            {
+              "title": "注册新账号",
+              "score": 0.3063195049762726
+            },
+            {
+              "title": "查询自己的账号",
+              "score": 0.21011726558208466
+            },
+            {
+              "title": "绑定或换绑联系方式",
+              "score": 0.17681369185447693
+            }
+          ]
+        },
+        {
+          "question": "找回密码和验证码\n当前问题：能用邮箱找回吗",
+          "status": 200,
+          "collection": "yoho_kb_0774348c276dc168f04cc667",
+          "routes": 2,
+          "candidates": 20,
+          "elapsedMs": 2466,
+          "hits": [
+            {
+              "title": "找回密码",
+              "score": 0.834811270236969
+            },
+            {
+              "title": "密码登录和验证码登录",
+              "score": 0.7067979574203491
+            },
+            {
+              "title": "注册新账号",
+              "score": 0.38018345832824707
+            },
+            {
+              "title": "绑定或换绑联系方式",
+              "score": 0.20529620349407196
+            }
+          ]
+        },
+        {
+          "question": "找回密码和验证码\n当前问题：验证码一直收不到怎么办",
+          "status": 200,
+          "collection": "yoho_kb_0774348c276dc168f04cc667",
+          "routes": 2,
+          "candidates": 20,
+          "elapsedMs": 2611,
+          "hits": [
+            {
+              "title": "找回密码",
+              "score": 0.7874411940574646
+            },
+            {
+              "title": "密码登录和验证码登录",
+              "score": 0.3112174868583679
+            },
+            {
+              "title": "注册新账号",
+              "score": 0.24689629673957825
+            },
+            {
+              "title": "绑定或换绑联系方式",
+              "score": 0.2351083904504776
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "history-followup",
+      "title": "观看历史列表中的指代定位",
+      "turns": [
+        {
+          "question": "我最近看过的视频有哪些",
+          "answer": "观看历史（共4条）\n2026/12/14 12:00:00 《测试动画》 00:04:40\n2026/12/14 11:59:00 《测试视频02》 00:00:05\n2026/12/14 11:58:00 《测试视频03》 00:00:29\n2026/12/14 11:57:00 《测试视频04》 00:00:15",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "共4条",
+              "测试动画"
+            ]
+          },
+          "elapsedMs": 10
+        },
+        {
+          "question": "第二个我看到哪了",
+          "answer": "2026/12/14 11:59:00 《测试视频02》 00:00:05",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频02",
+              "00:00:05"
+            ],
+            "none": [
+              "测试动画",
+              "测试视频03",
+              "测试视频04"
+            ]
+          },
+          "elapsedMs": 6
+        },
+        {
+          "question": "那第三个呢",
+          "answer": "2026/12/14 11:58:00 《测试视频03》 00:00:29",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频03",
+              "00:00:29"
+            ],
+            "none": [
+              "测试动画",
+              "测试视频02"
+            ]
+          },
+          "elapsedMs": 6
+        }
+      ],
+      "retrievalRequests": []
+    },
+    {
+      "id": "page-change",
+      "title": "跨页定位，切换列表后再追问",
+      "turns": [
+        {
+          "question": "看看我的收藏",
+          "answer": "收藏（共12条）\n测试收藏夹 · 《测试动画》\n测试收藏夹 · 《测试视频02》\n测试收藏夹 · 《测试视频03》\n测试收藏夹 · 《测试视频04》\n测试收藏夹 · 《测试视频05》\n测试收藏夹 · 《测试视频06》\n测试收藏夹 · 《测试视频07》\n测试收藏夹 · 《测试视频08》\n测试收藏夹 · 《测试视频09》\n测试收藏夹 · 《测试视频10》\n继续查看可发送“我的收藏第2页”。",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试动画"
+            ]
+          },
+          "elapsedMs": 5
+        },
+        {
+          "question": "往后翻",
+          "answer": "收藏（共12条）\n测试收藏夹 · 《测试视频11》\n测试收藏夹 · 《测试视频12》",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频11",
+              "测试视频12"
+            ]
+          },
+          "elapsedMs": 6
+        },
+        {
+          "question": "这页第二个是什么？",
+          "answer": "测试收藏夹 · 《测试视频12》",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频12"
+            ],
+            "none": [
+              "测试视频11"
+            ]
+          },
+          "elapsedMs": 5
+        },
+        {
+          "question": "换成我的观看历史",
+          "answer": "观看历史（共4条）\n2026/12/14 12:00:00 《测试动画》 00:04:40\n2026/12/14 11:59:00 《测试视频02》 00:00:05\n2026/12/14 11:58:00 《测试视频03》 00:00:29\n2026/12/14 11:57:00 《测试视频04》 00:00:15",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "共4条"
+            ]
+          },
+          "elapsedMs": 7
+        },
+        {
+          "question": "第二个呢",
+          "answer": "2026/12/14 11:59:00 《测试视频02》 00:00:05",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频02"
+            ],
+            "none": [
+              "测试视频12"
+            ]
+          },
+          "elapsedMs": 5
+        }
+      ],
+      "retrievalRequests": []
+    },
+    {
+      "id": "mobile-guide",
+      "title": "从手机字幕切换到画面识别和费用",
+      "turns": [
+        {
+          "question": "手机看视频时怎么把字幕显示在画面上？",
+          "answer": "手机端把字幕显示在画面上，按这个路径操作：\n\n1. 打开本站视频播放页，在“详情”里找到并展开“yoho助手 · 视频分析”。\n2. 展开“字幕与时间轴”。如果这部视频还没有字幕，需要先由投稿人或管理员点“开始生成”；普通观众不能发起生成[2]。\n3. 等字幕生成完成后，打开“在播放器中显示字幕”开关，字幕会叠加显示在播放画面上[1]。\n\n补充两点：未登录时可以查看已经生成的公开字幕结果，但生成字幕和总结需要登录[1]；如果视频没有音轨，就无法提取语音生成字幕[2]。如果你打开后发现没有“开始生成”按钮，说明当前账号不是该投稿的投稿人或管理员，这是权限限制，不是操作位置不对。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "all": [
+              "字幕",
+              "视频分析",
+              "详情",
+              "在播放器中显示字幕"
+            ],
+            "any": [
+              "开关",
+              "显示字幕",
+              "开启"
+            ],
+            "none": [
+              "“自动字幕”"
+            ]
+          },
+          "elapsedMs": 5962
+        },
+        {
+          "question": "我指的是读出屏幕里的字，不是听人说话。该点哪里？",
+          "answer": "明白，你要的是识别画面里的文字（OCR），不是语音字幕。在手机端，画面识别和语音字幕都在同一块分析区域，但要展开另一个栏目：\n\n1. 打开本站视频播放页，在“详情”里找到“yoho助手 · 视频分析”。\n2. 展开“关键帧与画面文字”，登录后点“开始生成”。\n3. 等抽帧和识别完成后，左右滑动查看帧图、画面描述和 OCR 文字[1]。\n\n如果只想知道某一时刻画面上的字，不必等整段关键帧生成：在同一分析区展开“画面问答”，填入 mm:ss 或 hh:mm:ss 格式的时间，再点“提问”。指定时间的视觉提问不要求预先生成关键帧列表[1]。\n\n两点说明：关键帧从场景变化和时间采样中选出，最多保留十二张去重后的代表画面，未指定时间的问答只依据少量已解析帧；OCR 由本地视觉模型提取，小字、遮挡、模糊和艺术字体需要你对照原画面核对，识别出的画面文字也不等于语音字幕[4]。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "手机看视频时怎么把字幕显示在画面上？"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "OCR",
+              "画面文字",
+              "关键帧"
+            ],
+            "all": [
+              "关键帧与画面文字"
+            ],
+            "none": [
+              "“解析关键帧和文字”"
+            ]
+          },
+          "elapsedMs": 7037
+        },
+        {
+          "question": "这些 AI 调用花了多少钱，在哪看？",
+          "answer": "在手机上，登录自己的账号，进入消息中的 yoho助手 私聊，点顶部的“我的用量”。那里能看到近七天的模型调用次数、输入输出 tokens，以及已配置价格的估算费用 [1]。\n\n几点注意：统计从该功能上线后开始累计，不追溯更早的调用；没有价格或模型未返回 tokens 的调用会显示为“未计价”，不代表免费。费用只估算模型 tokens，不含服务器、GPU 电费、对象存储、带宽和语音转写费用。繁忙时可能提示稍后重试；只能查看自己的用量 [1]。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "手机看视频时怎么把字幕显示在画面上？",
+            "我指的是读出屏幕里的字，不是听人说话。该点哪里？"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "all": [
+              "我的用量"
+            ],
+            "any": [
+              "七天",
+              "7天",
+              "7 天"
+            ]
+          },
+          "elapsedMs": 5075
+        }
+      ],
+      "retrievalRequests": [
+        {
+          "question": "视频字幕、关键帧和OCR操作，移动端手机操作\n当前问题：手机看视频时怎么把字幕显示在画面上？",
+          "status": 200,
+          "collection": "yoho_kb_0774348c276dc168f04cc667",
+          "routes": 2,
+          "candidates": 20,
+          "elapsedMs": 2621,
+          "hits": [
+            {
+              "title": "在手机上查看字幕和视频分析",
+              "score": 0.9808759689331055
+            },
+            {
+              "title": "生成和显示字幕",
+              "score": 0.9439706206321716
+            },
+            {
+              "title": "识别关键帧、画面文字和视觉问答",
+              "score": 0.8601343035697937
+            },
+            {
+              "title": "总结视频或定位原话",
+              "score": 0.49249324202537537
+            },
+            {
+              "title": "识别关键帧、画面文字和视觉问答",
+              "score": 0.3687466084957123
+            }
+          ]
+        },
+        {
+          "question": "视频字幕、关键帧和OCR操作，移动端手机操作\n当前问题：我指的是读出屏幕里的字，不是听人说话。该点哪里？",
+          "status": 200,
+          "collection": "yoho_kb_0774348c276dc168f04cc667",
+          "routes": 2,
+          "candidates": 20,
+          "elapsedMs": 3058,
+          "hits": [
+            {
+              "title": "在手机上查看字幕和视频分析",
+              "score": 0.9238675236701965
+            },
+            {
+              "title": "识别关键帧、画面文字和视觉问答",
+              "score": 0.8615382313728333
+            },
+            {
+              "title": "生成和显示字幕",
+              "score": 0.4415525794029236
+            },
+            {
+              "title": "识别关键帧、画面文字和视觉问答",
+              "score": 0.4204805791378021
+            },
+            {
+              "title": "总结视频或定位原话",
+              "score": 0.2693256139755249
+            }
+          ]
+        },
+        {
+          "question": "AI调用用量和费用，移动端手机操作\n当前问题：这些 AI 调用花了多少钱，在哪看？",
+          "status": 200,
+          "collection": "yoho_kb_0774348c276dc168f04cc667",
+          "routes": 2,
+          "candidates": 20,
+          "elapsedMs": 2790,
+          "hits": [
+            {
+              "title": "查看自己的 AI 用量",
+              "score": 0.9919379353523254
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "turns": 14,
+    "passed": 14,
+    "failed": 0,
+    "requestErrors": 0,
+    "assertionsAreSemanticHeuristics": true
+  },
+  "completed": true,
+  "retrievalSummary": {
+    "requests": 6,
+    "successful": 6,
+    "emptyResults": 0,
+    "routeCounts": [
+      4,
+      2
+    ],
+    "p95Ms": 3058,
+    "collections": [
+      "yoho_kb_0774348c276dc168f04cc667"
+    ]
+  }
+}

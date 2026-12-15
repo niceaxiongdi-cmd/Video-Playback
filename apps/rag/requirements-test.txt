@@ -1,0 +1,5 @@
+# Tests use in-memory model/Milvus substitutes and do not install CUDA weights.
+fastapi==0.115.12
+httpx==0.28.1
+langchain-core==0.3.83
+langchain-text-splitters==0.3.11

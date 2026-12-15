@@ -1,0 +1,75 @@
+{
+  "at": "2026-12-15T00:43:22.844Z",
+  "model": "yoho-vision",
+  "source": "FFmpeg generated red/blue test video with known visible labels",
+  "chineseOcrTested": true,
+  "conversationsSimulated": false,
+  "productionBusinessWrites": false,
+  "analysisMs": 37544,
+  "answerMs": 17823,
+  "analysis": {
+    "version": 1,
+    "analysisId": "174a9186db34c297d69396b07a84da796d9806f8f6a879f017a3e5b4424dcbb9",
+    "durationMs": 4000,
+    "sceneDetection": "available",
+    "sampled": true,
+    "generatedAt": "2026-12-15T00:43:05.015Z",
+    "frames": [
+      {
+        "description": "纯红色背景，中央位置有白色文字。",
+        "ocr": [
+          {
+            "text": "视频测试 42",
+            "uncertain": false
+          }
+        ],
+        "uncertain": false,
+        "id": "f000",
+        "timeMs": 500,
+        "requestedMs": 80,
+        "reason": "coverage",
+        "imageUrl": "/api/videos/video/visual/frames/f000?v=174a9186db34c297d69396b07a84da796d9806f8f6a879f017a3e5b4424dcbb9"
+      },
+      {
+        "description": "画面主体为纯蓝色背景，中央偏下位置横向排列一行白色文字，无其他物体或装饰。",
+        "ocr": [
+          {
+            "text": "SECOND SCREEN 84",
+            "uncertain": false
+          }
+        ],
+        "uncertain": false,
+        "id": "f001",
+        "timeMs": 2000,
+        "requestedMs": 1600,
+        "reason": "coverage",
+        "imageUrl": "/api/videos/video/visual/frames/f001?v=174a9186db34c297d69396b07a84da796d9806f8f6a879f017a3e5b4424dcbb9"
+      }
+    ]
+  },
+  "visualQuestion": {
+    "requestedMs": 1750,
+    "answer": "背景颜色为蓝色。文字内容识别为：'SECOND SCREEN 84'。",
+    "uncertain": false,
+    "references": [
+      {
+        "id": "at-1750",
+        "timeMs": 2000,
+        "imageUrl": "/api/videos/video/visual/frames/at-1750?v=174a9186db34c297d69396b07a84da796d9806f8f6a879f017a3e5b4424dcbb9"
+      }
+    ]
+  },
+  "verification": {
+    "serverBuild": "passed",
+    "webTypecheck": "passed",
+    "mediaAndHttpTests": {
+      "passed": 35,
+      "failed": 0
+    },
+    "composeConfiguration": "valid",
+    "knowledgeEntries": 59,
+    "vectorReindex": "pending: RAG unavailable and Docker engine permission denied",
+    "containerRebuild": "not executed",
+    "conversationsSimulated": false
+  }
+}

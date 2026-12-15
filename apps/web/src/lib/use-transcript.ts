@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 
-type Transcript = { status: 'ready' | 'processing' | 'idle' | 'failed'; message?: string; cloud?: boolean };
+type Transcript = { status: 'ready' | 'processing' | 'idle' | 'failed'; message?: string; cloud?: boolean;
+  stage?: string; completed?: number; total?: number };
+const stages: Record<string, string> = { queued: '准备生成字幕', downloading: '读取原片', extracting: '提取音频', transcribing: '识别语音', saving: '保存字幕' };
 
 export function useTranscript(id: string, enabled: boolean, canCreate: boolean) {
   const path = '/videos/' + id + '/transcript';
@@ -51,6 +53,7 @@ export function useTranscript(id: string, enabled: boolean, canCreate: boolean) 
     src: ready ? '/api' + path + '/captions.vtt' : undefined,
     canStart: canCreate && (status?.status === 'idle' || status?.status === 'failed'),
     pending, start,
-    message: error || (status?.status === 'processing' ? '正在生成字幕…' : canCreate ? status?.message : ''),
+    message: error || (status?.status === 'processing' ? (stages[status.stage ?? ''] || '正在生成字幕') +
+      (status.total ? `（${status.completed ?? 0}/${status.total}）` : '') + '…' : canCreate ? status?.message : ''),
   };
 }

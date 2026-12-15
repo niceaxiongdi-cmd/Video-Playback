@@ -2,8 +2,16 @@
   "name": "ai-fullstack",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["apps/web", "apps/server", "packages/database", "packages/shared", "packages/config"],
-  "engines": { "node": ">=22.12.0" },
+  "workspaces": [
+    "apps/web",
+    "apps/server",
+    "packages/database",
+    "packages/shared",
+    "packages/config"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:web": "node scripts/dev.mjs web",
@@ -13,6 +21,12 @@
     "build": "npm run build -w @platform/database && npm run build -w @platform/server && npm run build -w @platform/web",
     "typecheck": "npm run build -w @platform/database && npm run typecheck -w @platform/server && npm run typecheck -w @platform/web",
     "setup:whisper": "node scripts/setup-whisper.mjs",
+    "whisper:check": "node scripts/verify-video-pipeline.cjs --check",
+    "verify:video": "npm run build -w @platform/server && node scripts/verify-video-pipeline.cjs",
+    "test:summary": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/summary.test.cjs",
+    "test:visual": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/visual.test.cjs",
+    "vision:check": "node scripts/verify-video-visual.cjs --check",
+    "verify:visual": "npm run build -w @platform/server && node scripts/verify-video-visual.cjs",
     "test:transcript": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/transcript.test.cjs",
     "test:comments": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/comment-assistant.test.cjs apps/server/test/mentions.test.cjs",
     "test:ai": "npm run build -w @platform/server && node --test apps/server/test/ai.test.cjs",
@@ -20,6 +34,18 @@
     "test:auth-sms": "npm run build -w @platform/database && npm run build -w @platform/server && node --test apps/server/test/auth-sms.test.cjs",
     "db:deploy": "npm run migrate:deploy -w @platform/database",
     "db:validate": "npm run validate -w @platform/database",
-    "admin:grant": "npm run admin:grant -w @platform/server --"
+    "admin:grant": "npm run admin:grant -w @platform/server --",
+    "rag:configure": "node scripts/rag.mjs configure",
+    "rag:check": "node scripts/rag.mjs check",
+    "rag:deploy": "node scripts/rag.mjs deploy",
+    "rag:status": "node scripts/rag.mjs status",
+    "rag:reindex": "node scripts/rag.mjs reindex",
+    "rag:eval": "node scripts/rag.mjs eval",
+    "rag:benchmark": "node scripts/benchmark-rag.mjs",
+    "test:usage": "npm run build -w @platform/server && node --test apps/server/test/usage.test.cjs",
+    "test:rag": "npm run build -w @platform/server && node --test apps/server/test/rag.test.cjs && python -m unittest discover -s apps/rag/tests -v",
+    "test:agent": "npm run build -w @platform/server && node scripts/test-agent-dialogues.cjs",
+    "test:dialogue": "npm run build -w @platform/server && node --test apps/server/test/dialogue.test.cjs",
+    "test:dialogue:http": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/dialogue-http.test.cjs"
   }
 }

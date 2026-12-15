@@ -62,7 +62,7 @@ export function VideoActions({ id, commentCount, persisted = false, canWatchToge
   async function openCinema() {
     if (creating) return;
     if (!user) { router.push(authPage('/login', '/watch/' + id)); return; }
-    const history = getWatchProgress(id);
+    const history = getWatchProgress(id, user?.id);
     const playback = position?.current ?? { position: history && !history.completed ? history.position : 0, playing: false, rate: 1 };
     setCreating(true);
     setFeedback('');

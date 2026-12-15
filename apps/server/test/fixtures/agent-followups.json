@@ -1,0 +1,225 @@
+[
+  {
+    "id": "repair-index",
+    "title": "说错序号后纠正，再从越界请求恢复",
+    "knowledge": [],
+    "turns": [
+      {
+        "question": "我最近看过哪些视频？",
+        "expect": {
+          "route": "account",
+          "all": [
+            "共4条"
+          ]
+        }
+      },
+      {
+        "question": "第二个",
+        "expect": {
+          "route": "account",
+          "all": [
+            "测试视频02",
+            "00:00:05"
+          ]
+        }
+      },
+      {
+        "question": "说错了，是第三个",
+        "expect": {
+          "route": "account",
+          "all": [
+            "测试视频03",
+            "00:00:29"
+          ],
+          "none": [
+            "测试视频02"
+          ]
+        }
+      },
+      {
+        "question": "第九个呢",
+        "expect": {
+          "any": [
+            "不在",
+            "超出",
+            "没有第九"
+          ]
+        }
+      },
+      {
+        "question": "那就看第四个",
+        "expect": {
+          "route": "account",
+          "all": [
+            "测试视频04",
+            "00:00:15"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "page-change",
+    "title": "跨页定位，切换列表后再追问",
+    "knowledge": [],
+    "turns": [
+      {
+        "question": "看看我的收藏",
+        "expect": {
+          "route": "account",
+          "all": [
+            "测试动画"
+          ]
+        }
+      },
+      {
+        "question": "往后翻",
+        "expect": {
+          "route": "account",
+          "all": [
+            "测试视频11",
+            "测试视频12"
+          ]
+        }
+      },
+      {
+        "question": "这页第二个是什么？",
+        "expect": {
+          "route": "account",
+          "all": [
+            "测试视频12"
+          ],
+          "none": [
+            "测试视频11"
+          ]
+        }
+      },
+      {
+        "question": "换成我的观看历史",
+        "expect": {
+          "route": "account",
+          "all": [
+            "共4条"
+          ]
+        }
+      },
+      {
+        "question": "第二个呢",
+        "expect": {
+          "route": "account",
+          "all": [
+            "测试视频02"
+          ],
+          "none": [
+            "测试视频12"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "switch-isolation",
+    "title": "换账号后不能继承上一人的列表指代",
+    "knowledge": [],
+    "turns": [
+      {
+        "question": "我的观看记录",
+        "expect": {
+          "route": "account",
+          "all": [
+            "共4条"
+          ]
+        }
+      },
+      {
+        "question": "第二个呢",
+        "switchAccount": true,
+        "expect": {
+          "any": [
+            "哪一类",
+            "先发送",
+            "请说明"
+          ],
+          "none": [
+            "测试视频02",
+            "测试动画"
+          ]
+        }
+      },
+      {
+        "question": "我的观看记录",
+        "expect": {
+          "route": "account",
+          "all": [
+            "隔离用户作品"
+          ],
+          "none": [
+            "测试动画"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mobile-guide",
+    "title": "从手机字幕切换到画面识别和费用",
+    "knowledge": [
+      "在手机上查看字幕和视频分析",
+      "查看自己的 AI 用量",
+      "识别关键帧、画面文字和视觉问答"
+    ],
+    "turns": [
+      {
+        "question": "手机看视频时怎么把字幕显示在画面上？",
+        "expect": {
+          "route": "model",
+          "all": [
+            "字幕",
+            "视频分析",
+            "详情",
+            "在播放器中显示字幕"
+          ],
+          "any": [
+            "开关",
+            "显示字幕",
+            "开启"
+          ],
+          "none": [
+            "“自动字幕”"
+          ]
+        }
+      },
+      {
+        "question": "我指的是读出屏幕里的字，不是听人说话。该点哪里？",
+        "expect": {
+          "route": "model",
+          "any": [
+            "OCR",
+            "画面文字",
+            "关键帧"
+          ],
+          "all": [
+            "关键帧与画面文字"
+          ],
+          "none": [
+            "“解析关键帧和文字”"
+          ]
+        }
+      },
+      {
+        "question": "这些 AI 调用花了多少钱，在哪看？",
+        "expect": {
+          "route": "model",
+          "all": [
+            "我的用量"
+          ],
+          "any": [
+            "七天",
+            "7天",
+            "7 天"
+          ]
+        }
+      }
+    ]
+  }
+]

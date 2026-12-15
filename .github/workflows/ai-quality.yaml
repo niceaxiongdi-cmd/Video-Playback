@@ -1,0 +1,43 @@
+name: AI quality checks
+on:
+  push:
+    paths: ['apps/server/**', 'apps/rag/**', 'apps/web/**', 'apps/mobile/**', 'scripts/**', 'package*.json', '.github/workflows/ai-quality.yaml']
+  pull_request:
+    paths: ['apps/server/**', 'apps/rag/**', 'apps/web/**', 'apps/mobile/**', 'scripts/**', 'package*.json', '.github/workflows/ai-quality.yaml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build -w @platform/server
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - run: node --test apps/server/test/ai.test.cjs apps/server/test/rag.test.cjs apps/server/test/usage.test.cjs apps/server/test/summary.test.cjs apps/server/test/transcript.test.cjs apps/server/test/visual.test.cjs
+      - run: pip install -r apps/rag/requirements-test.txt
+      - run: python -m unittest discover -s apps/rag/tests -v
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - working-directory: apps/mobile
+        run: flutter pub get
+      - working-directory: apps/mobile
+        run: flutter analyze
+      - working-directory: apps/mobile
+        run: flutter test

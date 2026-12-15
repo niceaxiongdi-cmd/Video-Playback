@@ -62,6 +62,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   return response.json() as Promise<T>;
 }
 
+export type KnowledgeCitation = { id: string; number: number; title: string; section: string; excerpt: string; source: string; url: string; cited?: boolean };
 export async function streamYoho(body: unknown, signal: AbortSignal, update: (text: string) => void) {
   const response = await requestApi('/ai/stream', { method: 'POST', body, signal });
   if (!response.body) throw new Error('未收到回复，请重试。');
@@ -79,7 +80,9 @@ export async function streamYoho(body: unknown, signal: AbortSignal, update: (te
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event.type === 'done' && (event.mode === 'ai' || event.mode === 'echo' || event.mode === 'account') && text.trim()) {
-          return { text, mode: event.mode as 'ai' | 'echo' | 'account' };
+          return { text: typeof event.text === 'string' ? event.text : text,
+            citations: (Array.isArray(event.citations) ? event.citations : []) as KnowledgeCitation[],
+            mode: event.mode as 'ai' | 'echo' | 'account' };
         }
         if (event.type !== 'delta' || typeof event.text !== 'string') throw new Error();
         text += event.text;

@@ -16,7 +16,7 @@ async function bootstrap() {
     if (development) {
       const local = parseEnv(readFileSync(envFile, 'utf8'));
       for (const [name, value] of Object.entries(local)) {
-        if (/^(AI|OPENAI|ANTHROPIC|DEEPSEEK|QWEN)_/.test(name)) process.env[name] = value;
+        if (/^(AI|OPENAI|ANTHROPIC|DEEPSEEK|QWEN|DOUBAO|YOHO_LOCAL|RAG|WHISPER)_/.test(name) || name === 'FFMPEG_PATH') process.env[name] = value;
       }
     }
   }

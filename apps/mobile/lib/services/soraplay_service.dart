@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:dio/dio.dart';
+import '../models/assistant.dart';
 import '../core/api_client.dart';
 import '../models/account.dart';
 import '../models/auth.dart';
@@ -38,11 +40,64 @@ class SoraPlayService {
 
   void close() => _api.close();
 
+  bool get hasSession => _api.hasSession;
+
+  Stream<AssistantEvent> watchYoho(
+          String prompt, List<Map<String, String>> history,
+          {required String conversationId, required CancelToken cancel}) =>
+      _api.assistantEvents({
+        'prompt': prompt,
+        'history': history,
+        'conversationId': conversationId,
+      }, cancel: cancel).map(AssistantEvent.fromJson);
+
+  Future<Map<String, dynamic>> aiUsage() async => Map<String, dynamic>.from(
+      await _api.get('/api/ai/usage', query: {'days': '7'}) as Map);
+
+  Future<String> knowledgeEntry(String title) async =>
+      (await _api.get('/api/ai/knowledge', query: {'title': title})
+          as Map)['text'] as String;
+
+  Future<Map<String, dynamic>> mediaAnalysis(String id, String kind,
+      {bool start = false}) async {
+    if (!const ['transcript', 'summary', 'visual'].contains(kind)) {
+      throw ArgumentError('Unknown analysis');
+    }
+    return Map<String, dynamic>.from((start
+            ? await _api.post('/api/videos/${Uri.encodeComponent(id)}/$kind')
+            : await _api.get('/api/videos/${Uri.encodeComponent(id)}/$kind'))
+        as Map);
+  }
+
+  Future<Map<String, dynamic>> askVisual(String id, String question,
+          {int? atMs}) async =>
+      Map<String, dynamic>.from(await _api
+          .post('/api/videos/${Uri.encodeComponent(id)}/visual/ask', data: {
+        'question': question,
+        if (atMs != null) 'atMs': atMs,
+      }) as Map);
+
   Future<({String text, bool includeInHistory})> askYoho(
-      String prompt, List<Map<String, String>> history) async {
-    final reply = await _api.post('/api/messages/yoho',
-        data: {'prompt': prompt, 'history': history}) as Map;
-    return (text: reply['text'] as String, includeInHistory: reply['mode'] == 'ai');
+      String prompt, List<Map<String, String>> history,
+      {String? conversationId}) async {
+    final reply = await _api.post('/api/messages/yoho', data: {
+      'prompt': prompt,
+      'history': history,
+      if (conversationId != null) 'conversationId': conversationId
+    }) as Map;
+    return (
+      text: reply['text'] as String,
+      includeInHistory: reply['mode'] == 'ai'
+    );
+  }
+
+  Future<void> saveProgress(String id, int ms) async {
+    if (!_api.hasSession) return;
+    try {
+      await _api.post('/api/videos/$id/progress', data: {'positionMs': ms});
+    } on ApiException {
+      // A progress sync failure must not interrupt playback.
+    }
   }
 
   Future<bool> checkConnection() async {
@@ -201,16 +256,17 @@ class SoraPlayService {
   }
 
   Future<VideoEngagement> engagement(String id) async =>
-      VideoEngagement.fromJson(await _api.get('/api/videos/$id/engagement')
-          as Map<String, dynamic>);
+      VideoEngagement.fromJson(
+          await _api.get('/api/videos/$id/engagement') as Map<String, dynamic>);
 
   Future<VideoEngagement> setLike(String id, bool liked) async =>
-      VideoEngagement.fromJson(await _api.patch('/api/videos/$id/like',
-          data: {'liked': liked}) as Map<String, dynamic>);
+      VideoEngagement.fromJson(
+          await _api.patch('/api/videos/$id/like', data: {'liked': liked})
+              as Map<String, dynamic>);
 
   Future<VideoEngagement> registerShare(String id) async =>
-      VideoEngagement.fromJson(await _api.post('/api/videos/$id/share')
-          as Map<String, dynamic>);
+      VideoEngagement.fromJson(
+          await _api.post('/api/videos/$id/share') as Map<String, dynamic>);
 
   Future<List<FavoriteFolder>> favoriteFolders() async {
     final body = await _api.get('/api/favorite-folders') as List;
@@ -221,8 +277,9 @@ class SoraPlayService {
   }
 
   Future<FavoriteFolder> createFavoriteFolder(String name) async =>
-      FavoriteFolder.fromJson(await _api.post('/api/favorite-folders',
-          data: {'name': name}) as Map<String, dynamic>);
+      FavoriteFolder.fromJson(
+          await _api.post('/api/favorite-folders', data: {'name': name})
+              as Map<String, dynamic>);
 
   Future<void> setFavoriteFolderVideo(
           String folderId, String videoId, bool saved) =>
@@ -230,27 +287,35 @@ class SoraPlayService {
           data: {'videoId': videoId, 'saved': saved});
 
   Future<VideoCommentPage> comments(String videoId,
-          {int page = 1, String? parentId, int? limit, String sort = 'likes', String? conversation}) async =>
-      VideoCommentPage.fromJson(await _api.get(
-          '/api/videos/$videoId/comments',
-          query: {
-            'page': '$page',
-            if (limit != null) 'limit': '$limit',
-            'sort': sort,
-            if (conversation != null) 'conversation': conversation,
-            if (parentId != null) 'parentId': parentId,
-          }) as Map<String, dynamic>);
+          {int page = 1,
+          String? parentId,
+          int? limit,
+          String sort = 'likes',
+          String? conversation}) async =>
+      VideoCommentPage.fromJson(
+          await _api.get('/api/videos/$videoId/comments', query: {
+        'page': '$page',
+        if (limit != null) 'limit': '$limit',
+        'sort': sort,
+        if (conversation != null) 'conversation': conversation,
+        if (parentId != null) 'parentId': parentId,
+      }) as Map<String, dynamic>);
 
   Future<VideoComment> addComment(String videoId, String body,
           {String? parentId}) async =>
       VideoComment.fromJson(await _api.post('/api/videos/$videoId/comments',
-          data: {'body': body, if (parentId != null) 'parentId': parentId})
+              data: {'body': body, if (parentId != null) 'parentId': parentId})
           as Map<String, dynamic>);
 
-  Future<({List<ChatPeer> items, bool hasMore})> mentionUsers(String query, int page) async {
-    final data = await _api.get('/api/users/mentions', query: {'q': query, 'page': page});
+  Future<({List<ChatPeer> items, bool hasMore})> mentionUsers(
+      String query, int page) async {
+    final data = await _api
+        .get('/api/users/mentions', query: {'q': query, 'page': page});
     return (
-      items: (data['items'] as List).cast<Map<String, dynamic>>().map(ChatPeer.fromJson).toList(),
+      items: (data['items'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(ChatPeer.fromJson)
+          .toList(),
       hasMore: data['hasMore'] == true,
     );
   }
@@ -434,9 +499,16 @@ class SoraPlayService {
     }).toList();
   }
 
-  Future<VideoSummary> video(String id) async => VideoSummary.fromJson(
-        await _api.get('/api/videos/$id') as Map<String, dynamic>,
-      );
+  Future<VideoSummary> video(String id) async {
+    if (id == 'spring-beyond') return VideoSummary.fromOpenFilm(_spring);
+    if (id.startsWith('open-')) {
+      final matches = (await openFilms()).where((film) => film.id == id);
+      if (matches.isEmpty) throw const ApiException('该视频已不存在。');
+      return matches.first;
+    }
+    return VideoSummary.fromJson(
+        await _api.get('/api/videos/$id') as Map<String, dynamic>);
+  }
 
   Future<List<VideoEpisode>> episodes(String id) async {
     final body = await _api.get('/api/videos/$id/episodes') as List;

@@ -186,7 +186,7 @@ docker compose --profile media-tools run --rm --build worker -version
 
 ## 服务端 AI SDK
 
-NestJS 的 `AiModule` 导出 `AiService`。业务模块导入 `AiModule` 后，通过构造函数注入 `AiService`。登录后在消息列表打开「yoho助手」即可测试。网页使用流式接口，Flutter 使用普通对话接口，会话仅在当前页面保留，最多携带最近 3 轮模型问答。未配置密钥时仅返回标注为测试回声的原文，配置后每个账号在单个服务进程内每分钟最多调用模型 10 次。
+NestJS 的 `AiModule` 导出 `AiService`。业务模块导入 `AiModule` 后，通过构造函数注入 `AiService`。登录后在消息列表打开「yoho助手」即可测试。网页使用流式接口，Flutter 使用普通对话接口，最多携带最近 3 轮模型问答。第六阶段的结构化会话状态额外保留查询对象和功能话题，按账号与会话隔离，闲置 30 分钟后过期。未配置密钥时仅返回标注为测试回声的原文，配置后每个账号在单个服务进程内每分钟最多调用模型 10 次。
 
 本地开发编辑根目录 `.env`，使用 compose.yaml 部署时编辑 `.env.yoho`，修改后重启后端或重新创建服务容器。密钥仅填写在服务端实际使用的环境文件中。
 
@@ -219,7 +219,7 @@ const vectors = await ai.embed(subtitles, signal);
 
 | 路径 | 响应 |
 | --- | --- |
-| `/api/ai/chat`（兼容 `/api/messages/yoho`） | 返回 text 和 mode，mode 为 ai 或 echo |
+| `/api/ai/chat`（兼容 `/api/messages/yoho`） | 返回 text 和 mode，mode 为 ai、echo 或 account。account 表示直接在本站处理，不追加到模型对话历史 |
 | `/api/ai/stream` | NDJSON，每行一条事件。delta 携带 text，done 携带 mode，error 表示中断。缺失 done 时不应保存为完整回答 |
 | `/api/ai/structured` | 返回 title、summary、keyPoints。需配置支持结构化输出的模型。缺少配置返回 503，生成失败或格式错误返回 502 |
 
@@ -228,7 +228,7 @@ const vectors = await ai.embed(subtitles, signal);
 1. AI SDK 统一封装，统一所有模型调用。
 2. AI 基础接口，提供普通对话、流式对话和结构化输出。
 3. 视频解析，使用 FFmpeg、Whisper 生成字幕时间轴。
-4. [yoho助手基础知识库](apps/server/yoho-knowledge.md) 当前由评论和私聊共享，修改后重启后端生效。后续 RAG 知识库，使用 LangChain、Embedding、Milvus。
+4. [yoho助手基础知识库](apps/server/yoho-knowledge.md) 由评论和私聊共享，通过本地 GPU 向量模型和 Milvus 检索。修改文档后运行 `npm run rag:reindex` 更新索引。
 5. 智能问答，加入混合检索、Reranker 和引用。
 6. LangGraph，处理意图识别、多轮对话和工作流。
 7. 视频总结，生成分层摘要、章节和知识点。
@@ -241,15 +241,87 @@ const vectors = await ai.embed(subtitles, signal);
 已发布的投稿视频支持手动生成字幕。投稿人或管理员在网页播放页选择“生成字幕”，完成后可在播放器控制栏开关字幕。内置样片和外站片源不参与解析。
 
 - 本机默认使用 whisper.cpp。Windows x64 在项目根目录运行 `npm run setup:whisper`，下载并校验 CPU 版程序和多语言 base 模型。也可在根目录 `.env` 指定 `WHISPER_CLI_PATH` 和 `WHISPER_MODEL_PATH` 两个绝对路径。FFmpeg 不在 PATH 时设置 `FFMPEG_PATH`。
-- Linux 容器只读挂载项目的 `.whisper` 目录。使用 Linux 版可执行文件 `.whisper/bin/whisper-cli` 和兼容模型 `.whisper/ggml-base.bin`，确保动态库可用。Windows 可执行文件不能在 Linux 容器内运行。
+- Windows 默认在项目 `.whisper/work` 创建临时任务目录，结束后清理，避免本机临时目录对原生 Whisper 程序的写权限限制。可通过 `WHISPER_WORK_DIR` 指向其他可写目录，服务账号需要读写权限。Linux 容器固定使用 `/tmp/soraplay-whisper`，不会写入只读模型挂载目录。
+- Linux 服务镜像新增固定版本 whisper.cpp 编译阶段，提供 `/usr/local/bin/whisper-cli`，只读挂载 `.whisper/ggml-base.bin` 作为多语言模型。容器使用独立的 Linux 程序，不会尝试运行 Windows 可执行文件。先在本机运行 `npm run setup:whisper` 准备模型，再重新构建 server 镜像。源码版本由 Dockerfile 的 `WHISPER_VERSION` 固定。
 - 若选择云端，将 `WHISPER_PROVIDER` 设为 `openai` 并填写单独的 `WHISPER_API_KEY`。生成字幕时会将音频片段提交到 OpenAI 的 whisper-1，可能产生费用。更改环境配置后重启后端。聊天服务的密钥不参与转写。
 
-FFmpeg 输出 16 kHz 单声道 PCM WAV，每片 10 分钟。单次任务最长处理 4 小时音频，执行超时 1 小时。Redis 限制一次只运行一个任务。进程退出后任务不会自动续跑，锁过期后可重新提交。原文件更换后使用新的字幕对象，不会读取旧字幕。
+FFmpeg 输出 16 kHz 单声道 PCM WAV，每片 10 分钟。单次任务最长处理 4 小时音频，执行超时 1 小时。Redis 限制一次只运行一个转写任务，90 秒租约每 20 秒续期。接口和网页展示读取原片、提取音频、识别语音及保存字幕等阶段，语音识别显示已完成分片数。进程退出不会自动续跑，租约过期后会提示任务中断并允许重试，避免停留在处理中一小时。原文件更换后使用新的字幕对象，不会读取旧字幕。`WHISPER_LANGUAGE` 默认 auto，也可指定 zh 或 en；本地转写固定使用 CPU，不争用向量服务的 GPU 显存。
 
 | 请求 | 用途 |
 | --- | --- |
 | POST /api/videos/:id/transcript | 登录并携带 X-Frame-Request 请求头，启动任务或复用已生成字幕 |
 | GET /api/videos/:id/transcript | 查询 idle、processing、failed、ready 状态。ready 返回 cues，每条包含 startMs、endMs 和 text |
 | GET /api/videos/:id/transcript/captions.vtt | 获取可播放的 WebVTT 字幕，尚未生成时返回 404 |
+| GET /api/health/transcription | 检查 FFmpeg、Whisper 程序及模型配置，本地检查不上传音频；未就绪返回 503 |
 
 运行 `npm run test:transcript` 验证真实 FFmpeg 分片和模拟模型转写，无需云端密钥。
+
+运行 `npm run whisper:check` 检查本机就绪状态。`npm run verify:video` 用官方公开语音样本合成测试视频，实际执行本地 FFmpeg、Whisper、时间轴保存和当前模型的结构化总结，不模拟对话，不修改生产业务数据。该验证会调用已配置的聊天模型，生成 reports/video-pipeline-check.json、报告和 WebVTT 文件。
+
+### yoho助手的账号和视频查询
+
+登录后在私聊发送“我的主页”“我的评论第2页”“我的收藏夹”“我的投稿”或“我的观看历史”。查询以服务端会话身份为准。旧版浏览器记录可从观看历史页一次性导入，已有服务端进度优先。登录之后的播放进度定期同步，上传视频保存在 PostgreSQL，内置片目按账号保存在 Redis。
+
+评论默认关联所在视频。私聊使用本站播放链接、完整片名（例如“《春之彼方》第1秒的画面”）或最近播放记录定位已发布的视频。字幕支持指定时间和页码，每页最多 60 段。没有可用字幕时可读取内嵌文字轨。投稿人可在私聊附上播放链接并发送“生成字幕”启动已配置的本地 Whisper。
+
+Windows 本机开发设置 YOHO_LOCAL_VISION=1 后，npm run dev 会尝试启动本机 Ollama 目录内的 llama-server 和已安装的 qwen3.5:4b 模型，仅监听 127.0.0.1:11438。可单独运行 scripts/start-yoho-vision.ps1。FFmpeg 提取指定时间点或前、中、后三帧，视觉服务只在本机分析图像。普通模型问答可能使用画面描述和公开字幕片段。此启动脚本不适用于 Docker。
+
+### 本地 GPU 知识库检索
+
+向量化、Milvus BM25 与 BGE-M3 混合召回、reranker 和容器部署见 [RAG 使用说明](apps/rag/README.md)。初次配置运行 `npm run rag:configure`，部署并验证运行 `npm run rag:deploy`。
+
+### 第六阶段 LangGraph 多轮工作流
+
+`DialogueService` 用 LangGraph 将请求分派到本人记录、视频资料、知识库和澄清节点。意图解析采用确定的对象、序号、页码和功能主题规则，不额外调用模型判断身份或业务权限。查询本人记录后可以问“第二个”“下一页”“回到第一页”，字幕或画面查询后可以问“那 00:20 呢”。跨功能问题会更换话题，缺少对象时先澄清。普通对话和流式接口共用此工作流，结构化输出接口保留原有职责。
+
+网页和 Flutter 为每次打开的对话生成随机 `conversationId`，清空对话后重新生成。接口兼容省略该字段的旧客户端，但旧客户端不保存服务端多轮状态。标识只接受 16 到 80 位字母、数字、下划线或连字符。登录身份始终来自服务端认证，客户端不能指定查询账号。
+
+Redis 保存列表类别、页码、最多十条对象引用、当前视频及任务类型、预定义的公开功能主题，闲置 30 分钟后过期。查询结果每轮按当前账号重新读取，私人记录正文、账号敏感字段和模型回答不写入会话状态，也不拼入外部模型历史。LangGraph 状态通道只包含路由标签，不启用聊天检查点或外部追踪。列表对象已移出当前页或被删除时提示重新查询，不用其他对象替代。Redis 租约防止同一会话被多个服务实例同时推进，失败和取消的回复不提交下一轮状态。Redis 不可用时返回明确的服务错误。
+
+执行 `npm run test:dialogue` 运行隔离与多轮回归，`npm run test:dialogue:http` 使用已配置的真实 Redis 启动两个临时 Nest 实例，验证普通与流式接口之间的状态共享、账号隔离和新会话重置。后者的业务记录仍是虚构数据，只创建并清理测试专属的随机 Redis 键，不修改生产业务数据。流式接口在保存会话后才发出 done，收到 done 即可继续追问。
+
+执行 `npm run test:agent -- --configured-model --live-rag --output reports/agent-dialogues-phase6`，使用当前模型与真实 GPU 检索服务复测虚构账号场景。此命令会调用配置的大模型并产生相应请求费用，不读取真实用户记录。
+
+### 第七阶段 视频分层总结
+
+已发布的投稿视频在字幕就绪后，可展开播放页的“视频总结”并生成摘要、章节和知识点。章节与知识点时间可直接跳转原片。私聊附上本站视频链接后发送“总结这个视频，列出章节和知识点”，或在视频评论中向 yoho助手提出同类问题，也会进入同一个总结任务。首次只返回任务进度提示，完成后重新查看或追问即可读取结果。普通时间点问答仍走字幕和画面查询。
+
+服务读取完整可用字幕，按最多 5000 字符和约五分钟窗口拆分，逐段调用统一 AI SDK 结构化输出，再将相邻片段按四个一组递归汇总，最终保留最多八个章节并生成总摘要和知识点。整条时间轴不会先截取成 60 条字幕。字幕内容作为资料处理，不执行其中的指令。模型只能引用当前输入的 sourceIds，未知来源直接判失败，所有章节起止时间和知识点引用范围都由真实字幕重建。
+
+当前上限为 30 万字符、64 个字幕片段。超限时明确报错，不静默截断。没有字幕时先提示生成字幕，不把采样画面冒充完整视频理解。结果只代表可用字幕，不覆盖没有字幕的画面、音乐与动作。长任务使用独立的 Redis 租约和进度，可在失败后重试；总结任务最长 30 分钟。结果写入 MinIO，缓存键包含原片、完整字幕、模型标识和摘要版本。原片或字幕改变、视频撤回或删除时，不继续返回旧结果。
+
+| 请求 | 用途 |
+| --- | --- |
+| POST /api/videos/:id/summary | 登录并带 X-Frame-Request，启动总结或复用结果，返回 202 |
+| GET /api/videos/:id/summary | 查询 idle、processing、failed、ready；ready 包含 summary 的 overview、chapters、knowledgePoints、coverage 与时间引用 |
+
+`npm run test:summary` 验证完整覆盖、层级归并、引用合法性、取消、失败重试和缓存失效。生成权限为已登录观众，每个账号每分钟最多启动五次新总结，缓存结果与已在进行的任务不重复占用额度。结果只使用公开已发布视频的字幕，不读取账号私人记录。多个观众复用同一结果。第八阶段另提供关键帧与画面文字；完整连续动作理解和逐镜头精确分章仍需进一步开发。
+
+### 第八阶段 关键帧、OCR 和视觉问答
+
+播放页新增“画面分析”。登录用户可提取最多十二张关键帧，查看逐帧场景描述与 OCR 文字，点击图像或时间回到原片。画面文字由本地 Qwen 视觉模型读取，每项带 uncertain 标记，不推测被遮挡文字。无需先执行 Whisper 或生成字幕。私聊和评论中针对视频画面、关键帧或 OCR 的问题使用同一服务，普通语音字幕和完整文字总结保留各自链路。
+
+FFmpeg 对原片做场景变化检测并补充全时段均匀采样，按 JPEG 内容哈希去除完全相同的帧，最多十二张。场景检测超时或不可用时保留时间采样，结果标明 sceneDetection 状态。帧图和识别结果保存在 MinIO，版本键包含原片及视觉模型配置，图像接口逐次检查视频仍处于已发布状态。撤回、删除、原片替换或模型切换后，不返回旧索引或旧图像 URL。
+
+指定时间的问答直接解码该时间附近的实际帧，不依赖预先解析完关键帧。返回的引用时间来自 FFmpeg 的帧 PTS，可能稍晚于请求时间。例如 2 fps 视频请求 1.75 秒，会引用实际解码的 2.00 秒画面。未指定时间时使用最多两张已索引帧，回答只代表提供的帧。frameIds 必须属于实际输入，未知引用被拒绝。静态帧不能证明未提供的语音、真实人物身份或完整连续动作。
+
+本机配置 `YOHO_LOCAL_VISION=1`、`YOHO_LOCAL_VISION_MODEL=yoho-vision`、`YOHO_LOCAL_VISION_BASE_URL=http://127.0.0.1:11438/v1`。超时由 `YOHO_LOCAL_VISION_TIMEOUT_MS` 控制，默认 90 秒。本地 llama-server 需支持多模态输入及 JSON Schema。当前 Windows 启动脚本使用已安装的 Qwen3.5 4B 与 projector。图片通过统一 `AiService` 发送给配置的本地视觉接口，不使用普通 DeepSeek 文本模型猜图。
+
+Docker 内通过 `YOHO_LOCAL_VISION_CONTAINER_URL` 指定容器实际可访问的视觉地址。默认 host.docker.internal 地址仅作为配置起点，本机仅绑定回环地址的模型未必对容器可达，应以容器内 `/api/health/vision` 为准。应用镜像本身不包含视觉权重和 GPU 推理服务。
+
+| 请求 | 用途 |
+| --- | --- |
+| GET /api/health/vision | 检查视觉接口和配置模型是否可用，未就绪返回 503 |
+| POST /api/videos/:id/visual | 登录并带 X-Frame-Request，启动关键帧、场景和 OCR 解析 |
+| GET /api/videos/:id/visual | 查询解析进度或读取带实际时间和图像地址的结果 |
+| GET /api/videos/:id/visual/frames/:frameId?v=:analysisId | 读取当前发布版本的 JPEG，拒绝旧版本和非法帧 ID |
+| POST /api/videos/:id/visual/ask | 登录并提交 question 和可选 atMs，返回 answer、uncertain、references |
+
+解析和提问共享 Redis 视觉任务租约，防止多个实例同时推进模型任务；每个账号每分钟最多五次新视觉请求，读取缓存不占请求额度。任务失败可重试，模型异常不写入已完成索引。`npm run test:visual` 使用真实 FFmpeg 和隔离的存储、模型替身检查时间、去重、权限、旧图像失效和异常处理。`npm run vision:check` 检查本机模型，`npm run verify:visual` 实际生成红蓝测试视频，并验证本地 OCR 和单次视觉问题，报告写入 reports/video-visual-check.md。验证不模拟多轮对话，也不修改生产业务数据。
+## AI 引用、移动端与运行统计
+
+yoho助手 私聊支持知识片段引用、当前原文查看和本人 AI 用量。Flutter 播放页详情已接入字幕时间轴、字幕开关、分层摘要、章节与知识点、关键帧、OCR 和按时间视觉问答；移动端私聊使用流式回复，未完成回答不会写入后续对话。
+
+Redis 共享模型并发配额和账号请求限制；GPU RAG 使用 LangChain 文档切分、混合召回、重排与有界队列。价格留空时显示未计价，按实际模型价格配置 `AI_PRICING_JSON`。
+
+运行与验收说明见 [AI 运行说明](reports/ai-operations.md)。`npm run rag:eval` 保存真实 GPU 检索质量结果，`npm run rag:benchmark` 保存并发和延迟结果；新镜像需重新执行 `npm run rag:deploy`。本地测试通过不代表新容器已完成部署。

@@ -1,0 +1,119 @@
+{
+  "generatedAt": "2026-12-15T01:26:43.191Z",
+  "pipeline": "pre-langchain-deployment",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "collection": "yoho_kb_bf6b101b69fca09100dbc835",
+  "chunks": 62,
+  "requests": 12,
+  "concurrency": 2,
+  "elapsedMs": 2844,
+  "success": 1,
+  "busy": 11,
+  "otherFailures": 0,
+  "successRate": 0.08333333333333333,
+  "hitAt5": 1,
+  "cacheHits": 0,
+  "successfulRequestsPerSecond": 0.35161744022503516,
+  "p50Ms": 2844,
+  "p95Ms": 2844,
+  "p99Ms": 2844,
+  "rows": [
+    {
+      "index": 0,
+      "case": "reset",
+      "status": 200,
+      "ms": 2844,
+      "cacheHit": false,
+      "correct": true
+    },
+    {
+      "index": 1,
+      "case": "cinema",
+      "status": 429,
+      "ms": 14,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 2,
+      "case": "reset",
+      "status": 429,
+      "ms": 5,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 3,
+      "case": "follow",
+      "status": 429,
+      "ms": 7,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 4,
+      "case": "reset",
+      "status": 429,
+      "ms": 6,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 5,
+      "case": "mention",
+      "status": 429,
+      "ms": 5,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 6,
+      "case": "reset",
+      "status": 429,
+      "ms": 5,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 7,
+      "case": "mobile",
+      "status": 429,
+      "ms": 4,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 8,
+      "case": "reset",
+      "status": 429,
+      "ms": 5,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 9,
+      "case": "summary",
+      "status": 429,
+      "ms": 5,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 10,
+      "case": "reset",
+      "status": 429,
+      "ms": 4,
+      "cacheHit": false,
+      "correct": false
+    },
+    {
+      "index": 11,
+      "case": "private",
+      "status": 429,
+      "ms": 6,
+      "cacheHit": false,
+      "correct": false
+    }
+  ]
+}

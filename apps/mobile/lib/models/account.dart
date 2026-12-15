@@ -6,6 +6,7 @@ class Account {
     required this.following,
     required this.followers,
     this.avatar,
+    this.role = 'USER',
   });
 
   factory Account.fromJson(Map<String, dynamic> json) => Account(
@@ -15,6 +16,7 @@ class Account {
         following: json['followingCount'] as int,
         followers: json['followerCount'] as int,
         avatar: json['avatarUrl'] as String?,
+        role: json['role'] as String? ?? 'USER',
       );
 
   final String uid;
@@ -23,4 +25,5 @@ class Account {
   final int following;
   final int followers;
   final String? avatar;
+  final String role;
 }

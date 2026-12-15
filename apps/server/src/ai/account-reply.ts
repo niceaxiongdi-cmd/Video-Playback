@@ -26,8 +26,7 @@ export function accountReply(prompt: string, me: Account): string | undefined {
   if (/签名/.test(q)) lines.push('个性签名：' + (me.bio || '未填写'));
   if (/粉丝|myfollowers/.test(q)) lines.push('粉丝数：' + me.followerCount);
   if (/关注/.test(q)) lines.push('关注数：' + me.followingCount);
-  if (/手机|电话/.test(q)) lines.push('手机号：' + (me.phone ? '已绑定' : '未绑定'));
-  if (/邮箱/.test(q)) lines.push('邮箱：' + (me.email ? '已绑定' : '未绑定'));
+  if (/手机|电话|邮箱/.test(q)) return '助手不读取手机号或邮箱，请前往账号设置查看。';
   if (/头像/.test(q)) lines.push('头像：' + (me.avatarUrl ? '已设置' : '未设置'));
   if (/角色|身份|权限|管理员/.test(q)) lines.push('账号角色：' + role);
   if (/密码|验证码|密钥/.test(q)) return '我无法读取密码、验证码或密钥。';
@@ -38,6 +37,6 @@ export function accountReply(prompt: string, me: Account): string | undefined {
   return [
     '当前登录账号：' + me.displayName, 'UID：' + me.uid,
     '个性签名：' + (me.bio || '未填写'), '关注数：' + me.followingCount + '，粉丝数：' + me.followerCount,
-    '账号角色：' + role, '手机号' + (me.phone ? '已绑定' : '未绑定') + '，邮箱' + (me.email ? '已绑定' : '未绑定'),
+    '账号角色：' + role,
   ].join('\n');
 }

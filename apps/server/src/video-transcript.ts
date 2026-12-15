@@ -1,42 +1,46 @@
 import {
   ConflictException, Controller, ForbiddenException, Get, Header, HttpCode,
-  Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Req,
+  Injectable, NotFoundException, Optional, Param, ParseUUIDPipe, Post, Req,
 } from '@nestjs/common';
 import type { Account } from '@platform/shared';
 import { isAdministrator } from '@platform/shared/account-role.js';
-import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { json } from 'node:stream/consumers';
-import { extractAudio, MediaError, timeline, webVtt, type Cue } from './ai/timeline.js';
+import { extractAudio, timeline, webVtt } from './ai/timeline.js';
 import { WhisperService } from './ai/whisper.service.js';
 import { AuthService, requireAppRequest } from './auth.service.js';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
+import { MediaJobs, type MediaTask } from './ai/media-jobs.js';
+import { z } from 'zod';
 
 const lock = 'soraplay:whisper:worker';
-const release = "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) end return 0";
-type Source = { id: string; bucket: string; objectKey: string; uploaderId: string; key: string };
-const failure = (source: Source) => 'soraplay:whisper:error:' + source.id;
+type Source = { id: string; bucket: string; objectKey: string; uploaderId: string; key: string; title: string; durationMs: number | null };
+const savedCues = z.array(z.object({ startMs: z.number().int().min(0), endMs: z.number().int().min(1),
+  text: z.string().trim().min(1).max(20000) }).refine(c => c.endMs > c.startMs)).min(1).max(100000);
 
 @Injectable()
 export class TranscriptService {
-  constructor(private readonly infra: InfrastructureService, private readonly whisper: WhisperService) {}
+  private readonly jobs: MediaJobs;
+  constructor(private readonly infra: InfrastructureService, private readonly whisper: WhisperService,
+    @Optional() jobs?: MediaJobs) { this.jobs = jobs ?? new MediaJobs(infra); }
 
   private async source(id: string): Promise<Source> {
     const video = await this.infra.database.video.findFirst({
       where: { id, status: 'PUBLISHED', deletedAt: null },
-      select: { uploaderId: true, files: {
+      select: { uploaderId: true, title: true, durationMs: true, files: {
         where: { kind: 'SOURCE' }, orderBy: { createdAt: 'desc' }, take: 1,
         select: { id: true, bucket: true, objectKey: true },
       } },
     });
     const file = video?.files[0];
     if (!video || !file) throw new NotFoundException('未找到可解析的已发布视频。');
-    return { ...file, uploaderId: video.uploaderId, key: id + '/transcripts/' + file.id + '.json' };
+    return { ...file, uploaderId: video.uploaderId, title: video.title, durationMs: video.durationMs,
+      key: id + '/transcripts/' + file.id + '.json' };
   }
 
   private async read(source: Source) {
@@ -44,8 +48,9 @@ export class TranscriptService {
       // A missing GET can return an empty S3 error body. HEAD reliably distinguishes a missing object.
       await this.infra.storage.statObject(this.infra.mediaBucket, source.key);
       const stream = await this.infra.storage.getObject(this.infra.mediaBucket, source.key);
-      return await json(stream) as Cue[];
+      return savedCues.parse(await json(stream));
     } catch (error) {
+      if (error instanceof SyntaxError || error instanceof z.ZodError) return null;
       if (['NoSuchKey', 'NotFound'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
       throw error;
     }
@@ -55,10 +60,16 @@ export class TranscriptService {
     const source = await this.source(id);
     const cues = await this.read(source);
     if (cues) return { status: 'ready', cues };
-    const [active, message] = await this.infra.redis.mget(lock, failure(source));
-    if (active?.startsWith(source.id + ':')) return { status: 'processing' };
+    const state = await this.jobs.status(lock, source.id);
     const cloud = process.env.WHISPER_PROVIDER === 'openai';
-    return message ? { status: 'failed', message, cloud } : { status: 'idle', cloud };
+    return state ? { ...state, cloud } : { status: 'idle', cloud };
+  }
+
+  async document(id: string) {
+    const source = await this.source(id);
+    const cues = await this.read(source);
+    if (!cues) throw new ConflictException('请先生成字幕，字幕就绪后才能总结完整视频。');
+    return { sourceId: source.id, title: source.title || '视频', durationMs: source.durationMs, cues };
   }
 
   async start(id: string, user: Account) {
@@ -68,33 +79,30 @@ export class TranscriptService {
     }
     if (await this.read(source)) return { status: 'ready' };
     const recognize = await this.whisper.configure();
-    const redis = this.infra.redis;
-    const token = source.id + ':' + randomUUID();
-    if (!await redis.set(lock, token, 'EX', 3700, 'NX')) {
-      if ((await redis.get(lock))?.startsWith(source.id + ':')) return { status: 'processing' };
-      throw new ConflictException('正在解析其他视频，请稍后再试。');
-    }
-    void this.process(id, source, recognize).catch(async error => {
-      const message = error instanceof MediaError ? error.message : '字幕生成失败，请检查 Whisper 配置后重试。';
-      await redis.set(failure(source), message, 'EX', 86400).catch(() => {});
-    }).finally(async () => {
-      await redis.eval(release, 1, lock, token).catch(() => {});
-    });
-    return { status: 'processing' };
+    return this.jobs.start(lock, source.id, task => this.process(id, source, recognize, task),
+      '字幕生成失败，请检查 Whisper 配置后重试。');
   }
 
-  private async process(id: string, source: Source, recognize: Awaited<ReturnType<WhisperService['configure']>>) {
-    const signal = AbortSignal.timeout(3600000);
-    const directory = await mkdtemp(join(tmpdir(), 'soraplay-whisper-'));
+  private async process(id: string, source: Source, recognize: Awaited<ReturnType<WhisperService['configure']>>, task: MediaTask) {
+    const { signal } = task;
+    const root = process.env.WHISPER_WORK_DIR?.trim() || (process.platform === 'win32'
+      ? resolve(__dirname, '../../../.whisper/work') : join(tmpdir(), 'soraplay-whisper'));
+    await mkdir(root, { recursive: true });
+    const directory = await mkdtemp(join(root, 'transcript-'));
     try {
       if (await this.read(source)) return;
       const { storage, mediaBucket } = this.infra;
+      await task.progress('downloading');
       await pipeline(await storage.getObject(source.bucket, source.objectKey),
         createWriteStream(join(directory, 'source')), { signal });
+      await task.progress('extracting');
       const files = await extractAudio(directory, signal);
-      const cues = await timeline(files, recognize, signal);
+      await task.progress('transcribing', 0, files.length);
+      const cues = await timeline(files, recognize, signal, (done, total) => task.progress('transcribing', done, total));
       signal.throwIfAborted();
       if ((await this.source(id)).id !== source.id) return;
+      await task.progress('saving');
+      await task.check();
       const payload = Buffer.from(JSON.stringify(cues));
       await storage.putObject(mediaBucket, source.key, payload, payload.length, { 'Content-Type': 'application/json' });
     } finally {

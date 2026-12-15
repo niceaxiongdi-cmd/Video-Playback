@@ -266,6 +266,54 @@ class ApiClient {
     }).whenComplete(() => _refresh = null);
   }
 
+  bool get hasSession => _sessionCookieHeader.isNotEmpty;
+
+  Stream<Map<String, dynamic>> assistantEvents(Map<String, dynamic> data,
+      {required CancelToken cancel}) async* {
+    var response = await _send('POST', '/api/ai/stream',
+        data: data, binary: true, upload: true, cancellation: cancel);
+    if (response.statusCode == 401 && hasSession) {
+      await (response.data as ResponseBody).stream.listen(null).cancel();
+      if (await _refreshOnce()) {
+        response = await _send('POST', '/api/ai/stream',
+            data: data, binary: true, upload: true, cancellation: cancel);
+      } else {
+        throw const ApiException('请重新登录。', statusCode: 401);
+      }
+    }
+    final body = response.data as ResponseBody;
+    if (response.statusCode != 200) {
+      await body.stream.listen(null).cancel();
+      throw ApiException('助手暂时无法回复（${response.statusCode}），请重试。',
+          statusCode: response.statusCode);
+    }
+    var done = false;
+    try {
+      await for (final line in body.stream
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        if (line.isEmpty) continue;
+        if (line.length > 65536) throw const ApiException('回复数据过长。');
+        final event = jsonDecode(line);
+        if (event is! Map<String, dynamic>) throw const ApiException('回复格式无效。');
+        if (event['type'] == 'error') {
+          throw ApiException(event['message'] is String
+              ? event['message'] as String
+              : '回复未完成，请重试。');
+        }
+        yield event;
+        if (event['type'] == 'done') {
+          done = true;
+          break;
+        }
+      }
+      if (!done) throw const ApiException('回复中断，请重试。');
+    } finally {
+      if (!cancel.isCancelled) cancel.cancel('stream closed');
+    }
+  }
+
   String get _sessionCookieHeader => _cookies.values
       .where((cookie) => !cookie.secure || baseUrl.scheme == 'https')
       .map((cookie) => '${cookie.name}=${cookie.value}')
@@ -278,7 +326,8 @@ class ApiClient {
       void Function(int sent, int total)? onSendProgress,
       bool binary = false,
       bool rangeProbe = false,
-      bool upload = false}) async {
+      bool upload = false,
+      CancelToken? cancellation}) async {
     final developmentHost = kDebugMode &&
         ['10.0.2.2', '127.0.0.1', 'localhost'].contains(baseUrl.host);
     if (baseUrl.host.isEmpty ||
@@ -287,10 +336,12 @@ class ApiClient {
       throw const ApiException('请通过 SORAPLAY_API_URL 配置 SoraPlay HTTPS 地址。');
     }
     final session = _sessionCookieHeader;
-    final cancel = CancelToken();
+    final cancel = cancellation ?? CancelToken();
     try {
       final url = resolve(path);
-      final assistant = path == '/api/messages/yoho';
+      final assistant = path == '/api/messages/yoho' ||
+          path == '/api/ai/stream' ||
+          path.endsWith('/visual/ask');
       final request = _dio.requestUri<dynamic>(
         query == null ? url : url.replace(queryParameters: query),
         cancelToken: cancel,
@@ -300,7 +351,8 @@ class ApiClient {
           method: method,
           followRedirects: false,
           sendTimeout: upload ? const Duration(minutes: 5) : null,
-          receiveTimeout: upload ? const Duration(minutes: 3) : assistant ? const Duration(seconds: 70) : null,
+          receiveTimeout:
+              upload || assistant ? const Duration(minutes: 3) : null,
           responseType: rangeProbe || binary ? ResponseType.stream : null,
           headers: {
             ...?headers,
@@ -314,7 +366,7 @@ class ApiClient {
       final response = await (upload
           ? request
           : request.timeout(
-              Duration(seconds: assistant ? 75 : 12),
+              Duration(seconds: assistant ? 185 : 12),
               onTimeout: () {
                 cancel.cancel();
                 throw const ApiException('连接 SoraPlay 超时，请重试。');

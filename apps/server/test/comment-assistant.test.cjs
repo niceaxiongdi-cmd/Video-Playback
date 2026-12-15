@@ -40,7 +40,7 @@ test('Postgres: assistant answers the correct root and nested question once, the
       const prompts = []; const histories = [];
       const assistant = new CommentAssistantService(infra, {
         generate: async ({ prompt, history }) => { histories.push(history); prompts.push(JSON.parse(prompt)); return '**yoho助手**的回答'; },
-      }, { status: async () => ({ cues: [{ startMs: 2000, text: '字幕内容' }] }) });
+      }, { status: async () => ({ cues: [{ startMs: 2000, endMs: 4000, text: '字幕内容' }] }) });
       let task;
       const service = new CommentService(infra, { respond: (...args) => task = assistant.respond(...args) });
       const film = await tx.video.findFirst({ where: { status: 'PUBLISHED', deletedAt: null } });
@@ -58,7 +58,7 @@ test('Postgres: assistant answers the correct root and nested question once, the
       assert.equal(page.items[0].author.isAssistant, true);
       assert.equal(page.items[0].body, 'yoho助手的回答');
       assert.equal(page.items[0].assistantForId, root.id);
-      const nested = await service.create(thread, user, { body: '＠yoho助手：这是哪里？', parentId: ordinary.id });
+      const nested = await service.create(thread, user, { body: '＠yoho助手：地点是什么？', parentId: ordinary.id });
       await task;
       const replies = await service.list(thread, { parentId: ordinary.id }, user.id);
       const reply = replies.items.find(item => item.assistantForId === nested.id);
@@ -70,7 +70,7 @@ test('Postgres: assistant answers the correct root and nested question once, the
       await task;
       assert.equal(followUp.assistantStatus, 'pending');
       assert.equal(prompts[2].question, '谢谢');
-      assert.deepEqual(histories[2], [{ question: '这是哪里？', answer: reply.body }]);
+      assert.deepEqual(histories[2], [{ question: '地点是什么？', answer: reply.body }]);
       const again = await service.create(thread, user, { body: '同意', parentId: followUp.id });
       assert.equal(followUp.replyToName, 'yoho助手');
       assert.equal(followUp.replyToId, reply.id);

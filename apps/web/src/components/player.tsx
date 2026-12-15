@@ -47,8 +47,8 @@ function roomPosition(player: HTMLVideoElement, state: TimedCinemaPlayback) {
   return Math.min(state.position + elapsed, Number.isFinite(player.duration) ? player.duration : Infinity);
 }
 
-function resumePosition(player: HTMLVideoElement, id: string) {
-  const previous = getWatchProgress(id);
+function resumePosition(player: HTMLVideoElement, id: string, ownerId?: string) {
+  const previous = getWatchProgress(id, ownerId);
   if (previous && !previous.completed && previous.position > 0 && previous.position < player.duration) {
     player.currentTime = previous.position;
   }
@@ -63,7 +63,7 @@ export function Player({ video, cinema }: { video: Video; cinema?: CinemaPlayer 
     counted.current = true;
     void api(`/videos/${video.id}/click`, { method: 'POST' }).catch(() => {});
   }
-  return <VideoPlayer key={video.id + (user ? ':member' : ':guest')} video={video} guest={!user} onPlayback={recordClick} cinema={cinema} />;
+  return <VideoPlayer key={video.id + (user?.id ?? ':guest')} video={video} guest={!user} onPlayback={recordClick} cinema={cinema} />;
 }
 
 function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest: boolean; onPlayback: () => void; cinema?: CinemaPlayer }) {
@@ -92,8 +92,22 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
   const [muted, setMuted] = useState(false);
   const [cinemaFullScreen, setCinemaFullScreen] = useState(false);
   const playerRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (cinema) return;
+    const seek = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; ms: number }>).detail;
+      const player = playerRef.current;
+      if (!player || detail?.id !== video.id || !Number.isFinite(detail.ms) || detail.ms < 0 ||
+          !Number.isFinite(player.duration)) return;
+      player.currentTime = Math.min(detail.ms / 1000, player.duration);
+      setTime(player.currentTime);
+    };
+    window.addEventListener('soraplay:video-seek', seek);
+    return () => window.removeEventListener('soraplay:video-seek', seek);
+  }, [video.id, cinema]);
   const fullScreenRef = useRef<HTMLDivElement>(null);
   const lastSaved = useRef(0);
+  const lastSync = useRef(0);
   const pending = useRef<PlaybackPosition | null>(null);
   const unavailable = useRef(new Set<number>());
   const bufferTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -116,7 +130,7 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
     const player = playerRef.current;
     if (!player || next === activeQuality) return;
     clearBufferTimer();
-    const previous = player.readyState < HTMLMediaElement.HAVE_METADATA ? getWatchProgress(video.id) : undefined;
+    const previous = player.readyState < HTMLMediaElement.HAVE_METADATA ? getWatchProgress(video.id, user?.id) : undefined;
     pending.current ??= {
       time: previous && !previous.completed ? previous.position : player.currentTime,
       playing: !player.paused && !player.ended,
@@ -136,7 +150,7 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
     if (cinema && !roomLoaded.current) loadMetadata(player);
     else if (Number.isFinite(player.duration) && !cinema) {
       setDuration(player.duration);
-      setTime(resumePosition(player, video.id));
+      setTime(resumePosition(player, video.id, user?.id));
     }
   }, [video.id]);
 
@@ -200,7 +214,13 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
     if (watchPosition) watchPosition.current = { ...playbackPosition(player), position: player.ended ? 0 : player.currentTime };
     if (!force && Math.abs(player.currentTime - lastSaved.current) < 5) return;
     lastSaved.current = player.currentTime;
-    savePosition(video.id, player.ended ? 0 : player.currentTime, player.duration, player.ended);
+    if (user && player.currentTime > 0 && (force || Date.now() - lastSync.current > 15000)) {
+      lastSync.current = Date.now();
+      void api('/videos/' + video.id + '/progress', {
+        method: 'POST', body: { positionMs: Math.round(player.currentTime * 1000), expectedViewer: user.id },
+      }).catch(() => {});
+    }
+    savePosition(video.id, player.ended ? 0 : player.currentTime, player.duration, player.ended, user?.id);
   }
 
   async function togglePlayback() {
@@ -274,7 +294,7 @@ function VideoPlayer({ video, guest, onPlayback, cinema }: { video: Video; guest
       } else setPlaying(false);
       return;
     }
-    if (total) setTime(resumePosition(player, video.id));
+    if (total) setTime(resumePosition(player, video.id, user?.id));
   }
 
   function mediaError() {

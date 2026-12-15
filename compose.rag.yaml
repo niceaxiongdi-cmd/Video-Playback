@@ -1,0 +1,104 @@
+# Independent RAG infrastructure. Existing application volumes are untouched.
+name: yoho-video
+services:
+  rag-etcd:
+    image: quay.io/coreos/etcd:v3.5.25
+    command: [etcd, --advertise-client-urls=http://rag-etcd:2379, --listen-client-urls=http://0.0.0.0:2379, --data-dir=/etcd]
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    volumes:
+      - rag-etcd-data:/etcd
+    healthcheck:
+      test: [CMD, etcdctl, --endpoints=http://localhost:2379, endpoint, health]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  rag-minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: [minio, server, /data]
+    environment:
+      MINIO_ROOT_USER: ${RAG_MINIO_USER:-yoho-rag-storage}
+      MINIO_ROOT_PASSWORD: ${RAG_MINIO_PASSWORD:?Set RAG_MINIO_PASSWORD}
+    volumes:
+      - rag-minio-data:/data
+    healthcheck:
+      test: [CMD, mc, ready, local]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  rag-milvus:
+    image: milvusdb/milvus:v2.6.6
+    command: [milvus, run, standalone]
+    environment:
+      ETCD_ENDPOINTS: rag-etcd:2379
+      MINIO_ADDRESS: rag-minio:9000
+      MINIO_ACCESS_KEY_ID: ${RAG_MINIO_USER:-yoho-rag-storage}
+      MINIO_SECRET_ACCESS_KEY: ${RAG_MINIO_PASSWORD:?Set RAG_MINIO_PASSWORD}
+      MQ_TYPE: woodpecker
+    volumes:
+      - rag-milvus-data:/var/lib/milvus
+    depends_on:
+      rag-etcd:
+        condition: service_healthy
+      rag-minio:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, -f, http://localhost:9091/healthz]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  rag:
+    image: yoho-video/rag:local
+    build:
+      context: .
+      dockerfile: apps/rag/Dockerfile
+    environment:
+      RAG_API_TOKEN: ${RAG_API_TOKEN:?Set RAG_API_TOKEN}
+      MILVUS_URI: http://rag-milvus:19530
+      RAG_DOCUMENT: /knowledge/yoho-knowledge.md
+      RAG_EMBED_MODEL: ${RAG_EMBED_MODEL:-BAAI/bge-m3}
+      RAG_EMBED_REVISION: ${RAG_EMBED_REVISION:-5617a9f61b028005a4858fdac845db406aefb181}
+      RAG_RERANK_MODEL: ${RAG_RERANK_MODEL:-BAAI/bge-reranker-v2-m3}
+      RAG_RERANK_REVISION: ${RAG_RERANK_REVISION:-953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e}
+      RAG_BATCH_SIZE: ${RAG_BATCH_SIZE:-2}
+      RAG_MAX_TOKENS: ${RAG_MAX_TOKENS:-768}
+      RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.15}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    shm_size: 1gb
+    volumes:
+      - rag-models:/models
+      - ./apps/server/yoho-knowledge.md:/knowledge/yoho-knowledge.md:ro
+    ports:
+      - "127.0.0.1:${RAG_PORT:-8105}:8105"
+    depends_on:
+      rag-milvus:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request,os; r=urllib.request.Request('http://localhost:8105/health/ready',headers={'Authorization':'Bearer '+os.environ['RAG_API_TOKEN']}); urllib.request.urlopen(r,timeout=10)"]
+      start_period: 30m
+      interval: 30s
+      timeout: 15s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  rag-etcd-data:
+  rag-minio-data:
+  rag-milvus-data:
+  rag-models:
+

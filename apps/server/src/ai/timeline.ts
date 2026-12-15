@@ -32,7 +32,8 @@ export async function extractAudio(directory: string, signal: AbortSignal) {
   return files.map(file => join(directory, file));
 }
 
-export async function timeline(files: string[], recognize: Recognize, signal: AbortSignal) {
+export async function timeline(files: string[], recognize: Recognize, signal: AbortSignal,
+  progress?: (completed: number, total: number) => Promise<void>) {
   const cues: Cue[] = [];
   for (const [index, file] of files.entries()) {
     signal.throwIfAborted();
@@ -49,19 +50,24 @@ export async function timeline(files: string[], recognize: Recognize, signal: Ab
       }
     }
     await unlink(file);
+    await progress?.(index + 1, files.length);
   }
   if (!cues.length) throw new MediaError('没有识别到带时间戳的语音。');
   return cues;
 }
 
-function clock(ms: number) {
+export function clock(ms: number) {
+  return timestamp(ms).split('.')[0];
+}
+
+function timestamp(ms: number) {
   const hours = String(Math.floor(ms / 3600000)).padStart(2, '0');
   return hours + new Date(ms).toISOString().slice(13, 23);
 }
 
 export function webVtt(cues: Cue[]) {
   return 'WEBVTT\n\n' + cues.map(({ startMs, endMs, text }) =>
-    clock(startMs) + ' --> ' + clock(endMs) + '\n' +
+    timestamp(startMs) + ' --> ' + timestamp(endMs) + '\n' +
     text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '\n\n'
   ).join('');
 }

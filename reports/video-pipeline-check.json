@@ -1,0 +1,124 @@
+{
+  "at": "2026-12-14T12:55:00.113Z",
+  "source": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav",
+  "sourceSha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+  "transcriptionProvider": "whisper.cpp local CPU",
+  "transcriptionMs": 3529,
+  "cues": [
+    {
+      "startMs": 0,
+      "endMs": 10500,
+      "text": "And so my fellow Americans ask not what your country can do for you, ask what you can do for your country."
+    }
+  ],
+  "summaryMs": 8774,
+  "modelCalls": 1,
+  "productionBusinessWrites": false,
+  "conversationsSimulated": false,
+  "summary": {
+    "version": 1,
+    "title": "时间轴测试",
+    "overview": "本次内容只有一段英语演讲片段，时长约10秒。说话者用排比式祈使句向“fellow Americans”（美国同胞）发出呼吁：不要只问国家能为你做什么，而要问你能为国家做什么。整段以对比结构把关注点从“向国家索取”转向“个人能为国家贡献什么”，语气是号召性的。资料没有说明说话者是谁、讲话的场合与背景，也没有说明后续内容；因此只能确认这是一段以“公民责任与个人贡献”为核心的英语演讲摘录。",
+    "knowledgePoints": [
+      {
+        "text": "片段以“fellow Americans”称呼听众，呼吁对方思考自己能为国家做什么，而不是国家能为自己做什么。",
+        "references": [
+          {
+            "startMs": 0,
+            "endMs": 10500,
+            "sourceId": "p0"
+          }
+        ]
+      },
+      {
+        "text": "表达采用“ask not what... ask what...”的对比句式，把重点从向国家索取转向个人对国家的贡献。",
+        "references": [
+          {
+            "startMs": 0,
+            "endMs": 10500,
+            "sourceId": "p0"
+          }
+        ]
+      },
+      {
+        "text": "资料未提供说话者身份、演讲场合与背景信息，无法据此确认具体人物或事件。",
+        "references": [
+          {
+            "startMs": 0,
+            "endMs": 10500,
+            "sourceId": "p0"
+          }
+        ]
+      }
+    ],
+    "chapters": [
+      {
+        "startMs": 0,
+        "endMs": 10500,
+        "id": "chapter-1",
+        "title": "英语演讲片段：主动担当而非向国家索取",
+        "summary": "本次内容只有一段英语演讲片段，时长约10秒。说话者用排比式祈使句向“fellow Americans”（美国同胞）发出呼吁：不要只问国家能为你做什么，而要问你能为国家做什么。整段以对比结构把关注点从“向国家索取”转向“个人能为国家贡献什么”，语气是号召性的。资料没有说明说话者是谁、讲话的场合与背景，也没有说明后续内容；因此只能确认这是一段以“公民责任与个人贡献”为核心的英语演讲摘录。",
+        "keyPoints": [
+          {
+            "text": "片段以“fellow Americans”称呼听众，呼吁对方思考自己能为国家做什么，而不是国家能为自己做什么。",
+            "references": [
+              {
+                "startMs": 0,
+                "endMs": 10500,
+                "sourceId": "p0"
+              }
+            ]
+          },
+          {
+            "text": "表达采用“ask not what... ask what...”的对比句式，把重点从向国家索取转向个人对国家的贡献。",
+            "references": [
+              {
+                "startMs": 0,
+                "endMs": 10500,
+                "sourceId": "p0"
+              }
+            ]
+          },
+          {
+            "text": "资料未提供说话者身份、演讲场合与背景信息，无法据此确认具体人物或事件。",
+            "references": [
+              {
+                "startMs": 0,
+                "endMs": 10500,
+                "sourceId": "p0"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "coverage": {
+      "startMs": 0,
+      "endMs": 10500,
+      "cues": 1,
+      "segments": 1,
+      "basis": "transcript"
+    },
+    "generatedAt": "2026-12-14T12:55:00.108Z",
+    "model": {
+      "provider": "deepseek",
+      "id": "deepseek-v4-flash"
+    }
+  },
+  "verification": {
+    "serverBuild": "passed",
+    "webTypecheck": "passed",
+    "mediaTests": {
+      "passed": 22,
+      "failed": 0
+    },
+    "knowledge": {
+      "chunks": 58,
+      "cases": 11,
+      "passed": 11
+    },
+    "composeConfiguration": "valid",
+    "linuxImageBuild": "not executed",
+    "dialogueSimulation": "not run"
+  }
+}

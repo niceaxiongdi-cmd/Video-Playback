@@ -1,0 +1,375 @@
+{
+  "at": "2026-12-14T11:45:58.413Z",
+  "model": "local Qwen / yoho-vision",
+  "retrieval": "controlled knowledge passages; no vector retrieval evaluation",
+  "accounts": "fictitious, no production data or writes",
+  "scenarios": [
+    {
+      "id": "password-recovery",
+      "title": "忘记密码与验证方式追问",
+      "turns": [
+        {
+          "question": "我密码忘了，登录不进去",
+          "answer": "您可以尝试通过“忘记密码”功能来重置密码。\n\n请按照以下步骤操作：\n1. 点击登录页的“忘记密码”。\n2. 选择“手机号找回”或“邮箱找回”，输入您注册时绑定的手机号或邮箱。\n3. 点击发送验证码，等待收到的短信或邮件。\n4. 输入收到的验证码、设置新密码并确认密码，点击“重置密码”。\n5. 重置成功后使用新密码登录。\n\n注意事项：\n- 如果收到验证码但页面提示已发送，不代表联系方式一定关联有效账号。\n- 请检查垃圾邮件文件夹或页面倒计时是否正常。\n- 不要连续重复请求验证码，以免触发安全限制。\n- 请确保输入的手机号或邮箱是当初注册时填写的。\n\n如果您在某个步骤遇到问题，请告诉我具体卡在哪里，我会帮您分析。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "忘记密码",
+              "找回密码",
+              "重置密码"
+            ]
+          },
+          "elapsedMs": 26274
+        },
+        {
+          "question": "能用邮箱找回吗",
+          "answer": "可以。您既可以用绑定的手机号，也可以用绑定的邮箱进行密码找回。\n\n具体操作如下：\n1. 在登录页点击“忘记密码”。\n2. 选择“邮箱找回”选项。\n3. 输入您注册时绑定的邮箱地址，并点击发送验证码。\n4. 检查您的邮箱收件箱（包括垃圾邮件文件夹），找到包含验证码的邮件。\n5. 输入收到的验证码、设置新密码并确认密码，点击“重置密码”完成流程。\n\n请您确认当初注册账号时确实填写了有效的邮箱地址，否则可能无法收到验证码。如果在发送验证码后长时间收不到，建议检查邮件状态或尝试使用手机号找回。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "我密码忘了，登录不进去"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "邮箱",
+              "邮件"
+            ]
+          },
+          "elapsedMs": 16190
+        },
+        {
+          "question": "验证码一直收不到怎么办",
+          "answer": "如果一直收不到验证码，您可以尝试以下几种排查和解决步骤：\n\n1. 检查邮箱状态：确认邮箱地址输入是否正确，是否有拼写错误。同时检查垃圾邮件箱、广告邮件箱或已删除邮件文件夹，验证码可能会被误判或拦截。\n2. 检查页面倒计时：打开“忘记密码”页面时通常会有倒计时功能，请留意页面是否显示“验证码已发送”。如果页面提示发送成功但没收到邮件，可能邮件服务配置延迟或您的邮箱设置了过滤规则。\n3. 尝试更换方式：如果您绑定了手机号，可以切换到“手机号找回”方式重试。短信验证码通常比邮箱验证码送达速度更快，且不易被邮件系统拦截。\n4. 避免重复请求：短时间内多次点击发送可能会触发安全限制，建议等待几分钟或等待倒计时结束后再试。\n5. 联系官方支持：如果尝试以上步骤后仍无法恢复，可能是账号信息有误或邮箱/手机号未正确绑定。您可以联系本站客服或官方技术支持，提供您的账号信息（如注册时间、历史观看记录等）进行核实。\n\n如果您能提供当初注册时使用的邮箱或手机号，我可以帮您进一步分析可能的原因。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "我密码忘了，登录不进去",
+            "能用邮箱找回吗"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "垃圾",
+              "检查",
+              "倒计时",
+              "配置",
+              "绑定"
+            ]
+          },
+          "elapsedMs": 24557
+        }
+      ],
+      "retrievalRequests": [
+        {
+          "question": "我密码忘了，登录不进去",
+          "previous": []
+        },
+        {
+          "question": "能用邮箱找回吗",
+          "previous": [
+            "我密码忘了，登录不进去"
+          ]
+        },
+        {
+          "question": "验证码一直收不到怎么办",
+          "previous": [
+            "我密码忘了，登录不进去",
+            "能用邮箱找回吗"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "history-followup",
+      "title": "观看历史列表中的指代定位",
+      "turns": [
+        {
+          "question": "我最近看过的视频有哪些",
+          "answer": "观看历史（共4条）\n2026/12/14 12:00:00 《测试动画》 00:04:40\n2026/12/14 11:59:00 《测试视频02》 00:00:05\n2026/12/14 11:58:00 《测试视频03》 00:00:29\n2026/12/14 11:57:00 《测试视频04》 00:00:15",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "共4条",
+              "测试动画"
+            ]
+          },
+          "elapsedMs": 4
+        },
+        {
+          "question": "第二个我看到哪了",
+          "answer": "观看历史（共4条）\n2026/12/14 12:00:00 《测试动画》 00:04:40\n2026/12/14 11:59:00 《测试视频02》 00:00:05\n2026/12/14 11:58:00 《测试视频03》 00:00:29\n2026/12/14 11:57:00 《测试视频04》 00:00:15",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": false,
+          "assertions": [
+            "unexpected 测试动画",
+            "unexpected 测试视频03",
+            "unexpected 测试视频04"
+          ],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频02",
+              "00:00:05"
+            ],
+            "none": [
+              "测试动画",
+              "测试视频03",
+              "测试视频04"
+            ]
+          },
+          "elapsedMs": 1
+        },
+        {
+          "question": "那第三个呢",
+          "answer": "您提到的“第三个”具体指什么内容呢？是第三个问题、第三个步骤，还是其他上下文中的内容？请提供更多细节，以便我准确回答。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [],
+          "passed": false,
+          "assertions": [
+            "route expected account, got model",
+            "missing 测试视频03",
+            "missing 00:00:29"
+          ],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频03",
+              "00:00:29"
+            ],
+            "none": [
+              "测试动画",
+              "测试视频02"
+            ]
+          },
+          "elapsedMs": 9483
+        }
+      ],
+      "retrievalRequests": [
+        {
+          "question": "那第三个呢",
+          "previous": []
+        }
+      ]
+    },
+    {
+      "id": "favorite-pagination",
+      "title": "收藏列表的省略式翻页",
+      "turns": [
+        {
+          "question": "我的收藏有哪些",
+          "answer": "收藏（共12条）\n测试收藏夹 · 《测试动画》\n测试收藏夹 · 《测试视频02》\n测试收藏夹 · 《测试视频03》\n测试收藏夹 · 《测试视频04》\n测试收藏夹 · 《测试视频05》\n测试收藏夹 · 《测试视频06》\n测试收藏夹 · 《测试视频07》\n测试收藏夹 · 《测试视频08》\n测试收藏夹 · 《测试视频09》\n测试收藏夹 · 《测试视频10》\n继续查看可发送“我的收藏第2页”。",
+          "route": "account",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "account",
+            "all": [
+              "共12条",
+              "测试视频10"
+            ],
+            "none": [
+              "测试视频11"
+            ]
+          },
+          "elapsedMs": 1
+        },
+        {
+          "question": "第二页",
+          "answer": "无法查询“第二页”，因为您没有指明具体要查询哪一类的第二页。\n\n根据本站功能说明，您可以单独查询以下列表的第二页：\n- 我的观看历史\n- 我的收藏夹\n- 我的投稿\n- 我的评论（默认可能从第一页开始，可尝试发送“我的评论第二页”）\n- 我的点赞\n\n请告诉我您具体想查看哪一方面的第二页，例如“我的观看历史第二页”或“我的评论第二页”。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [],
+          "passed": false,
+          "assertions": [
+            "route expected account, got model",
+            "missing 测试视频11",
+            "missing 测试视频12"
+          ],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试视频11",
+              "测试视频12"
+            ],
+            "none": [
+              "测试动画",
+              "测试视频02"
+            ]
+          },
+          "elapsedMs": 26423
+        },
+        {
+          "question": "回到第一页",
+          "answer": "抱歉，我目前无法执行“回到第一页”的操作。\n\n作为 yoho 助手，我只能根据您发送的特定指令来查询数据。目前的查询指令一旦发送，系统通常会按顺序或固定页码返回结果，我并没有功能可以手动切换回第一页，除非您重新发送第一页的查询指令。\n\n您可以尝试重新发送您想查看的内容，例如：\n- “我的观看历史”\n- “我的收藏夹”\n- “我的投稿”\n- “我的评论”\n- “我的点赞”\n\n发送这些指令后，系统会默认从第一页开始为您展示数据。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "第二页"
+          ],
+          "passed": false,
+          "assertions": [
+            "route expected account, got model",
+            "missing 测试动画",
+            "missing 测试视频10"
+          ],
+          "expected": {
+            "route": "account",
+            "all": [
+              "测试动画",
+              "测试视频10"
+            ],
+            "none": [
+              "测试视频11"
+            ]
+          },
+          "elapsedMs": 19844
+        }
+      ],
+      "retrievalRequests": [
+        {
+          "question": "第二页",
+          "previous": []
+        },
+        {
+          "question": "回到第一页",
+          "previous": [
+            "第二页"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cinema-followup",
+      "title": "一起看与好友条件的追问",
+      "turns": [
+        {
+          "question": "我想跟朋友一起看视频，要怎么邀请",
+          "answer": "要邀请朋友一起看视频，操作步骤如下：\n\n1. 在视频播放页面点击“邀请其他人一起看”，进入影院后选择“邀请好友”。\n2. 在互相关注的好友列表里点击“邀请”，请对方打开私信中的邀请。\n\n注意事项：\n- 列表为空时，请先确认双方是否互相关注，只有互相关注的人才会在好友列表中显示。\n- 按钮显示“已邀请”时，请按页面提示等待对方接受后再继续邀请。\n\n如果您需要查看好友列表或确认关注状态，可以发送“我的主页”来查询具体用户的资料。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "邀请",
+              "影院"
+            ]
+          },
+          "elapsedMs": 26603
+        },
+        {
+          "question": "他关注我了就行吗",
+          "answer": "对方只关注你是不够的，还需要满足“互相关注”的条件。\n\n只有双方都关注对方时，对方才会出现在你的“邀请好友”列表中，你才能发送邀请。\n\n如果你不确定对方是否关注了你，可以发送“我的主页”来查看他的资料页面，确认那里是否有你的头像和“关注”按钮。如果看到“关注”按钮，说明你还没有关注他，此时请先关注他，然后再去邀请。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "我想跟朋友一起看视频，要怎么邀请"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "互相关注",
+              "双方",
+              "你也",
+              "相互关注"
+            ]
+          },
+          "elapsedMs": 14890
+        },
+        {
+          "question": "那手机上入口在哪",
+          "answer": "手机上的入口位置如下：\n\n1. 打开你想和朋友一起看的视频页面。\n2. 找到并点击屏幕上方或侧边的“邀请其他人一起看”按钮。\n3. 进入影院界面后，在顶部区域可以找到“邀请好友”的选项或按钮。点击即可看到好友列表进行邀请。\n\n注意：如果在手机上找不到入口，请确认你已经正确进入视频播放页，并且没有处于全屏模式阻挡了顶部栏。如果确实看不到，可以尝试退出全屏模式，或者检查是否在特定的网页端环境下，因为手机端和网页端的操作界面布局可能有所不同。",
+          "route": "model",
+          "mode": "ai",
+          "historyQuestions": [
+            "我想跟朋友一起看视频，要怎么邀请",
+            "他关注我了就行吗"
+          ],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "model",
+            "any": [
+              "顶部",
+              "邀请好友",
+              "影院"
+            ]
+          },
+          "elapsedMs": 24810
+        }
+      ],
+      "retrievalRequests": [
+        {
+          "question": "我想跟朋友一起看视频，要怎么邀请",
+          "previous": []
+        },
+        {
+          "question": "他关注我了就行吗",
+          "previous": [
+            "我想跟朋友一起看视频，要怎么邀请"
+          ]
+        },
+        {
+          "question": "那手机上入口在哪",
+          "previous": [
+            "我想跟朋友一起看视频，要怎么邀请",
+            "他关注我了就行吗"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "video-timestamps",
+      "title": "字幕问答中的视频与时间继承",
+      "turns": [
+        {
+          "question": "《测试动画》00:10附近的字幕是什么",
+          "answer": "《测试动画》 · 00:01:00\n\n附近字幕\n[00:00:10–00:00:11] 字幕时间轴测试片段10\n[00:00:20–00:00:21] 字幕时间轴测试片段20",
+          "route": "video",
+          "mode": "account",
+          "historyQuestions": [],
+          "passed": true,
+          "assertions": [],
+          "expected": {
+            "route": "video",
+            "all": [
+              "字幕时间轴测试片段10"
+            ]
+          },
+          "elapsedMs": 2
+        }
+      ],
+      "retrievalRequests": []
+    }
+  ],
+  "totals": {
+    "turns": 13,
+    "passed": 9,
+    "failed": 4,
+    "assertionsAreSemanticHeuristics": true
+  }
+}

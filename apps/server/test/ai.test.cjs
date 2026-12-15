@@ -7,7 +7,7 @@ const fetchOriginal = global.fetch;
 
 beforeEach(() => {
   for (const name of Object.keys(process.env)) {
-    if (/^(AI|OPENAI|ANTHROPIC|DEEPSEEK|QWEN|DOUBAO)_/.test(name)) delete process.env[name];
+    if (/^(AI|OPENAI|ANTHROPIC|DEEPSEEK|QWEN|DOUBAO|RAG)_/.test(name)) delete process.env[name];
   }
   Object.assign(process.env, {
     AI_PROVIDER: 'openai', AI_BASE_URL: 'https://ai.invalid/v1', AI_API_KEY: 'fake-key',
@@ -217,10 +217,10 @@ test('Nest HTTP routes return chat, streamed frames and safe mid-stream errors',
       return (await result.text()).trim().split('\n').map(line => JSON.parse(line));
     };
     assert.deepEqual(await frames('hi'), [
-      { type: 'delta', text: '你好\n' }, { type: 'delta', text: '世界' }, { type: 'done', mode: 'ai' },
+      { type: 'delta', text: '你好\n' }, { type: 'delta', text: '世界' }, { type: 'done', mode: 'ai', text: '你好\n世界' },
     ]);
     assert.deepEqual(await frames('我的UID是多少'), [
-      { type: 'delta', text: '当前登录账号\nUID：000123456' }, { type: 'done', mode: 'account' },
+      { type: 'delta', text: '当前登录账号\nUID：000123456' }, { type: 'done', mode: 'account', text: '当前登录账号\nUID：000123456' },
     ]);
     const broken = await frames('break');
     assert.equal(broken.at(-1).type, 'error');

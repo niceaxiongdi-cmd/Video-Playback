@@ -1,0 +1,29 @@
+{
+  "at": "2026-12-15T05:56:56.179Z",
+  "usesProductionModel": false,
+  "scope": "Published metadata only, no private account reads or production writes",
+  "replies": [
+    {
+      "question": "能给我推荐一下动画类的视频吗",
+      "answer": "站内可播放视频（共6条，第1页）\n1. 《春之彼方》\n/watch/spring-beyond\n\n2. 《春（Spring）》\n/watch/open-spring\n\n3. 《咖啡快跑（Coffee Run）》\n/watch/open-coffee-run\n\n4. 《放手一搏（Wing It!）》\n/watch/open-wing-it\n\n5. 《充能（Charge）》\n/watch/open-charge\n\n6. 《卡米南德斯（Caminandes: Gran Dillama）》\n/watch/open-caminandes"
+    },
+    {
+      "question": "第二个是什么",
+      "answer": "1. 《春（Spring）》\n/watch/open-spring"
+    },
+    {
+      "question": "推荐一些科技视频",
+      "answer": "站内可播放视频（共4条，第1页）\n1. 《黄仁勋大战奥特曼》\n/watch/674ae393-5031-4197-9e91-e257bf957379\n\n2. 《钢铁之泪（Tears of Steel）》\n/watch/open-tears-of-steel\n\n3. 《月球旅行记（A Trip to the Moon）》\n/watch/open-trip-to-the-moon\n\n4. 《鹰号着陆（The Eagle Has Landed）》\n/watch/open-apollo-11"
+    }
+  ],
+  "responses": [
+    {
+      "path": "/watch/spring-beyond",
+      "status": 200
+    },
+    {
+      "path": "/media/sora-spring.webm",
+      "status": 206
+    }
+  ]
+}

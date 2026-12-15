@@ -1,0 +1,14 @@
+# Use with compose.yaml and compose.rag.yaml for the full application.
+services:
+  server:
+    environment:
+      RAG_ENABLED: "1"
+      RAG_SERVICE_URL: http://rag:8105
+      RAG_API_TOKEN: ${RAG_API_TOKEN:?Set RAG_API_TOKEN}
+      RAG_TIMEOUT_MS: ${RAG_TIMEOUT_MS:-45000}
+    volumes:
+      - ./apps/server/yoho-knowledge.md:/app/apps/server/yoho-knowledge.md:ro
+    depends_on:
+      rag:
+        condition: service_healthy
+

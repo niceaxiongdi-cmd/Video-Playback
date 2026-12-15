@@ -11,6 +11,7 @@ class VideoSummary {
     this.media,
     this.status,
     this.openFilm,
+    this.creatorUid,
   });
 
   factory VideoSummary.fromJson(Map<String, dynamic> json) => VideoSummary(
@@ -22,6 +23,7 @@ class VideoSummary {
         poster: json['posterUrl'] as String?,
         media: json['mediaUrl'] as String?,
         status: json['status'] as String?,
+        creatorUid: json['creatorUid'] as String?,
       );
 
   factory VideoSummary.fromOpenFilm(Map<String, dynamic> json) => VideoSummary(
@@ -38,6 +40,7 @@ class VideoSummary {
   final String id;
   final String title;
   final String creator;
+  final String? creatorUid;
   final String description;
   final String? category;
   final String? poster;

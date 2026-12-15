@@ -26,6 +26,7 @@ export interface Draft {
 }
 
 interface HistoryEntry {
+  ownerId?: string | null;
   position: number;
   viewedAt: number;
   duration?: number;
@@ -107,8 +108,9 @@ export function useLibrary() {
   }, [current]);
 }
 
-export function getWatchProgress(id: string) {
-  return parse(snapshot()).history[id];
+export function getWatchProgress(id: string, ownerId?: string) {
+  const entry = parse(snapshot()).history[id];
+  return !entry?.ownerId || entry.ownerId === ownerId ? entry : undefined;
 }
 
 function update(change: (library: Library) => Library) {
@@ -173,11 +175,23 @@ export function setVideoDismissed(id: string, dismissed: boolean) {
   });
 }
 
-export function savePosition(id: string, position: number, duration: number, completed: boolean) {
+export function savePosition(id: string, position: number, duration: number, completed: boolean, ownerId?: string) {
   return update((library) => ({
     ...library,
-    history: { ...library.history, [id]: { position, duration, completed, viewedAt: Date.now() } },
+    history: { ...library.history, [id]: { position, duration, completed, ownerId: ownerId ?? null, viewedAt: Date.now() } },
   }));
+}
+
+export function markHistoryOwner(entries: [string, number][], ownerId: string) {
+  return update(library => {
+    const history = { ...library.history };
+    for (const [id, viewedAt] of entries) {
+      const entry = history[id];
+      if (entry && entry.ownerId === undefined && entry.viewedAt === viewedAt)
+        history[id] = { ...entry, ownerId };
+    }
+    return { ...library, history };
+  });
 }
 
 export function removeHistory(id: string) {

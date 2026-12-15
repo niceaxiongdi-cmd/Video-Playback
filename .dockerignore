@@ -10,3 +10,8 @@ packages/database/src/generated
 !.env.example
 
 .whisper/
+.rag-dev/
+.flutter-sdk/
+.task-tmp/
+**/__pycache__/
+**/.pytest_cache/

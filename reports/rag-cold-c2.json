@@ -1,0 +1,108 @@
+{
+  "concurrency": 2,
+  "requests": 12,
+  "ok": 12,
+  "busy": 0,
+  "cold": 12,
+  "hits": 12,
+  "p50": 4497,
+  "p95": 10777,
+  "rows": [
+    {
+      "id": "reset",
+      "status": 200,
+      "ms": 2709,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "cinema",
+      "status": 200,
+      "ms": 10777,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "quality",
+      "status": 200,
+      "ms": 10700,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "follow",
+      "status": 200,
+      "ms": 5105,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "history",
+      "status": 200,
+      "ms": 4691,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "mention",
+      "status": 200,
+      "ms": 4429,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "sort",
+      "status": 200,
+      "ms": 4497,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "mobile",
+      "status": 200,
+      "ms": 4504,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "review",
+      "status": 200,
+      "ms": 4414,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "summary",
+      "status": 200,
+      "ms": 4392,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "visual",
+      "status": 200,
+      "ms": 4470,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    },
+    {
+      "id": "citations",
+      "status": 200,
+      "ms": 4997,
+      "cache": false,
+      "hit": true,
+      "collection": "yoho_kb_b777bfc87ace0cf72ad4d1cd"
+    }
+  ]
+}

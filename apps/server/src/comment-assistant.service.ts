@@ -1,10 +1,15 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { openFilms } from '@platform/shared/open-films.js';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { videoEvidence } from './ai/video-evidence.js';
 import { AiService } from './ai/ai.service.js';
+import { RagService } from './ai/rag.service.js';
+import { discoverVideos, discoveryQuery } from './ai/video-discovery.js';
+import { referenced } from './ai/citations.js';
 import { echoOnly } from './ai/models.js';
 import { answerTokens, plain, yohoPrompt } from './ai/yoho-text.js';
 import { InfrastructureService } from './infrastructure/infrastructure.service.js';
 import { TranscriptService } from './video-transcript.js';
+import { VideoSummaryService, wantsCommentSummary } from './video-summary.js';
+import { VideoVisualService, wantsCommentVisual } from './video-visual.js';
 
 export function questionFromComment(body: string) {
   const mention = /[@＠]yoho助手/gi;
@@ -19,22 +24,9 @@ export class CommentAssistantService {
   private readonly logger = new Logger(CommentAssistantService.name);
 
   constructor(private readonly infra: InfrastructureService, private readonly ai: AiService,
-    private readonly transcripts: TranscriptService) {}
-
-  private async context(threadKey: string, videoId: string | null) {
-    if (!videoId) {
-      const film = openFilms.find(item => item.id === threadKey);
-      return film ? { title: film.title, description: film.description } : { title: '春之彼方' };
-    }
-    const info = await this.infra.database.video.findFirst({
-      where: { id: videoId, status: 'PUBLISHED', deletedAt: null }, select: { title: true, description: true },
-    });
-    if (!info) throw new Error('Video unavailable');
-    const transcript = await this.transcripts.status(videoId).catch(() => null);
-    const captions = transcript?.cues?.map(c => '[' + Math.floor(c.startMs / 1000) + '秒] ' + c.text).join('\n');
-    return { title: info.title, description: info.description.slice(0, 1000),
-      captions: captions?.slice(0, 6000), partial: Boolean(captions && captions.length > 6000) };
-  }
+    private readonly transcripts: TranscriptService, @Optional() private readonly rag?: RagService,
+    @Optional() private readonly summaries?: VideoSummaryService,
+    @Optional() private readonly visual?: VideoVisualService) {}
 
   private async history(threadKey: string, parentId: string | null, replyToId: string | null) {
     const turns: { question: string; answer: string }[] = [];
@@ -62,19 +54,36 @@ export class CommentAssistantService {
       const target = await db.comment.findFirst({ where: pending,
         select: { parentId: true, replyToId: true, threadKey: true, videoId: true, authorId: true } });
       if (!target?.authorId) return;
-      if (echoOnly()) throw new Error('Model unavailable');
+
       const key = 'soraplay:yoho:comments:' + target.authorId + ':' + Math.floor(Date.now() / 60000);
       const count = await this.infra.redis.eval(
         "local n=redis.call('incr',KEYS[1]); if n==1 then redis.call('expire',KEYS[1],90) end; return n", 1, key);
       if (Number(count) > 5) throw new Error('Rate limited');
       const { parentId, threadKey, videoId } = target;
-      const [video, history] = await Promise.all([
-        this.context(threadKey, videoId), this.history(threadKey, parentId, target.replyToId),
+      const discovery = discoveryQuery(question);
+      const catalogAnswer = discovery ? (await discoverVideos(db, discovery)).text : undefined;
+      const vision = this.visual && wantsCommentVisual(question)
+        ? await this.visual.assistant(threadKey, { id: target.authorId }, question) : undefined;
+      const summary = catalogAnswer ?? vision ?? (this.summaries && wantsCommentSummary(question)
+        ? await this.summaries.assistant(threadKey, { id: target.authorId }, question) : undefined);
+      const [evidence, history] = await Promise.all([
+        summary ? Promise.resolve({ direct: summary, video: undefined }) : videoEvidence(this.infra, this.transcripts, this.ai, threadKey, question),
+        this.history(threadKey, parentId, target.replyToId),
       ]);
-      const answer = plain(await this.ai.generate({
+      if (!evidence || (!evidence.direct && echoOnly())) throw new Error('Unavailable');
+      const { video } = evidence;
+      const knowledge = !evidence.direct && this.rag?.retrieve ? await this.rag.retrieve(question, history) : undefined;
+      const snippets = knowledge?.context ?? (evidence.direct || knowledge ? undefined : await this.rag?.context(question, history));
+      let answer = plain(evidence.direct ?? await this.ai.generate({
+        actorId: target.authorId, operation: 'comment',
         history,
-        system: yohoPrompt('comment'), prompt: JSON.stringify({ question, video }), maxOutputTokens: answerTokens, signal: AbortSignal.timeout(60000),
+        system: yohoPrompt('comment', snippets), prompt: JSON.stringify({ question, video }), maxOutputTokens: answerTokens, signal: AbortSignal.timeout(60000),
       })).trim().replaceAll('\0', '');
+      if (knowledge) {
+        const checked = referenced(answer, knowledge.citations);
+        const sources = checked.citations?.filter(c => c.cited) ?? [];
+        answer = checked.text + (sources.length ? '\n\n来源：' + sources.map(c => '[' + c.number + '] ' + c.title).join('；') : '');
+      }
       if (!answer) throw new Error('Empty answer');
       await db.$transaction(async tx => {
         const claimed = await tx.comment.updateMany({ where: {

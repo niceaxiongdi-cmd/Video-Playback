@@ -12,6 +12,7 @@ import '../../core/app_theme.dart';
 import '../../models/video_engagement.dart';
 import '../../models/video_playback.dart';
 import '../../models/video_summary.dart';
+import '../../models/assistant.dart';
 import '../../services/soraplay_service.dart';
 import '../watch_together/cinema_room.dart';
 import '../watch_together/cinema_chat.dart';
@@ -19,6 +20,7 @@ import 'android_video_surface.dart';
 import 'favorite_folder_sheet.dart';
 import 'video_comments.dart';
 import 'watch_actions.dart';
+import 'video_assistant_panel.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen(
@@ -48,6 +50,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   final controller = AndroidVideoController();
   VideoRenditions renditions = const VideoRenditions();
   PlaybackStatus status = idlePlayback;
+  List<TranscriptCue> subtitleCues = [];
+  bool captionsEnabled = false;
   PlaybackSource? source;
   Object? sourceError;
   Object? loadError;
@@ -189,6 +193,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final request = ++videoRequest;
     controlsTimer?.cancel();
     setState(() {
+      lastProgressSync = 0;
+      subtitleCues = [];
+      captionsEnabled = false;
       selectedId = id;
       video = id == widget.video.id ? widget.video : video;
       loadingDetails = true;
@@ -230,10 +237,8 @@ class _PlayerScreenState extends State<PlayerScreen>
             ? null
             : (film == null
                     ? widget.service.recommendations(id)
-                    : widget.service.openFilms().then((films) => films
-                        .where((item) => item.id != id)
-                        .take(30)
-                        .toList()))
+                    : widget.service.openFilms().then((films) =>
+                        films.where((item) => item.id != id).take(30).toList()))
                 .catchError((Object _) => <VideoSummary>[]);
         if (isAndroid) _loadSource(position: 0, playing: false);
       });
@@ -413,8 +418,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  int lastProgressSync = 0;
   void _onStatus(PlaybackStatus next, int currentRevision) {
     if (!mounted || revision != currentRevision || status == next) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (next.ready &&
+        next.position > 0 &&
+        (now - lastProgressSync >= 15000 ||
+            (status.playing && !next.playing))) {
+      lastProgressSync = now;
+      unawaited(widget.service.saveProgress(selectedId, next.position));
+    }
     final becameReady = next.ready && !status.ready;
     if (!inForeground && next.playing) unawaited(_command('pause'));
     if (next.playing != status.playing) controlsTimer?.cancel();
@@ -630,6 +644,19 @@ class _PlayerScreenState extends State<PlayerScreen>
               ],
             ),
           const SizedBox(height: 14),
+          if (RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(selectedId))
+            VideoAssistantPanel(
+                key: ValueKey('assistant-$selectedId'),
+                service: widget.service,
+                videoId: selectedId,
+                creatorUid: video.creatorUid,
+                onSeek: (ms) {
+                  if (status.ready) unawaited(_command('seek', ms));
+                },
+                onCaptions: (cues, enabled) => setState(() {
+                      subtitleCues = cues;
+                      captionsEnabled = enabled;
+                    })),
           WatchActionBar(
             engagement: engagement,
             busy: liking,
@@ -655,6 +682,30 @@ class _PlayerScreenState extends State<PlayerScreen>
             ),
             if (fullscreen && room != null && room!.danmaku)
               CinemaDanmaku(room: room!),
+            if (captionsEnabled &&
+                subtitleCues.any((c) =>
+                    c.startMs <= status.position && status.position < c.endMs))
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: controlsVisible ? 100 : 22,
+                child: IgnorePointer(
+                    child: Center(
+                        child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            color: Colors.black87,
+                            child: Text(
+                                subtitleCues
+                                    .where((c) =>
+                                        c.startMs <= status.position &&
+                                        status.position < c.endMs)
+                                    .map((c) => c.text)
+                                    .join('\n'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 16))))),
+              ),
             if (isAndroid)
               Positioned(
                 left: 0,
@@ -945,8 +996,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ?.copyWith(fontWeight: FontWeight.w800)),
                     const SizedBox(width: 8),
                     Text('${shown.length} 条',
-                        style: const TextStyle(
-                            fontSize: 12, color: soraMuted)),
+                        style: const TextStyle(fontSize: 12, color: soraMuted)),
                   ],
                 ),
                 const SizedBox(height: 10),

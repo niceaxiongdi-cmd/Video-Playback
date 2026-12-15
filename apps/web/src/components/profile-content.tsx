@@ -9,7 +9,7 @@ import { AccountAvatar } from '@/components/account-avatar';
 import { AccountSecurity } from '@/components/profile-settings';
 import { VideoCard, VideoGrid } from '@/components/video-card';
 import { catalogVideo, openFilmVideos, type Video, videoStateLabels, videos } from '@/lib/catalog';
-import { draftLabels, removeHistory, useLibrary } from '@/lib/local-library';
+import { draftLabels, markHistoryOwner, removeHistory, useLibrary } from '@/lib/local-library';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { useReviewUpdates } from '@/lib/message-connection';
@@ -112,7 +112,29 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
   const [feedback, setFeedback] = useState('');
   const catalog = [...published, ...videos];
   const savedCount = favoriteLibrary.folders ? new Set(favoriteLibrary.folders.flatMap((folder) => folder.videoIds)).size : '—';
-  const historyVideos = catalog.filter((video) => history[video.id]).sort((a, b) => history[b.id].viewedAt - history[a.id].viewedAt);
+  const [importing, setImporting] = useState(false);
+  const legacy = Object.entries(history).filter(([, entry]) => entry.ownerId === undefined);
+  async function importHistory() {
+    if (!user || importing) return;
+    setImporting(true);
+    const done: [string, number][] = [];
+    try {
+      for (const [id, entry] of legacy) {
+        try {
+          await api('/videos/' + encodeURIComponent(id) + '/progress', { method: 'POST', body: {
+            expectedViewer: user.id, viewedAt: entry.viewedAt,
+            positionMs: Math.round((entry.completed ? entry.duration ?? entry.position : entry.position) * 1000),
+          } });
+          done.push([id, entry.viewedAt]);
+        } catch { /* Leave this record unclaimed for a later retry. */ }
+      }
+      const saved = markHistoryOwner(done, user.id);
+      const remaining = legacy.length - done.length;
+      setFeedback(!saved ? '已完成请求，但本机无法保存导入状态。' :
+        '已同步 ' + done.length + ' 条记录。' + (remaining ? '还有 ' + remaining + ' 条未同步，可重试。' : ''));
+    } finally { setImporting(false); }
+  }
+  const historyVideos = catalog.filter((video) => history[video.id] && (!history[video.id].ownerId || history[video.id].ownerId === user?.id)).sort((a, b) => history[b.id].viewedAt - history[a.id].viewedAt);
 
   return (
     <div className="panel profile-hub">
@@ -122,7 +144,7 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
         <div className="profile-identity"><h1>{user?.displayName ?? '访客'} {user && <small className={styles.uid}>UID {user.uid}</small>}</h1><p>{user ? (user.bio || '个人中心') : '登录后管理你的作品与账户'}</p></div>
         <dl className="profile-statistics">
           {user && <ConnectionStatistics profile={user} />}
-          <div><dt>收藏</dt><dd>{savedCount}</dd></div><div><dt>观看记录</dt><dd>{Object.keys(history).length}</dd></div>
+          <div><dt>收藏</dt><dd>{savedCount}</dd></div><div><dt>观看记录</dt><dd>{historyVideos.length}</dd></div>
         </dl>
       </div>
       <nav className="tab-row" aria-label="个人中心">
@@ -141,6 +163,12 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
         </dl>
       </section>}
       {tab === 'favorites' && <ProfileFavoriteFolders catalog={catalog} folders={favoriteLibrary.folders} error={favoriteLibrary.error} retry={favoriteLibrary.retry} />}
+      {tab === 'history' && user && legacy.length > 0 && <div className="form-actions">
+        <button type="button" className="button button-primary" disabled={importing} onClick={importHistory}>
+          {importing ? '正在导入…' : '导入旧版观看历史（' + legacy.length + '）'}
+        </button>
+        <small className="muted">同步到 {user.displayName}（UID {user.uid}），保留账号中已有的进度。</small>
+      </div>}
       {tab === 'history' && (historyVideos.length ? (
         <div className="video-grid">
           {historyVideos.map((video) => {
@@ -151,7 +179,12 @@ export function ProfileContent({ tab, published }: { tab: ProfileTab; published:
                 <VideoCard video={video} progress={progress} />
                 <div className="history-actions">
                   <span>{progress.completed ? '已看完' : `观看至 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</span>
-                  <button type="button" className="icon-button" aria-label={`移除 ${video.title} 的观看记录`} onClick={() => setFeedback(removeHistory(video.id) ? '已移除观看记录。' : '浏览器无法更新观看记录。')}><X size={15} /></button>
+                  <button type="button" disabled={importing} className="icon-button" aria-label={`移除 ${video.title} 的观看记录`} onClick={async () => {
+                    try {
+                      if (user && progress.ownerId === user.id) await api('/videos/' + video.id + '/progress', { method: 'POST', body: { positionMs: null, expectedViewer: user.id } });
+                      setFeedback(removeHistory(video.id) ? '已移除观看记录。' : '浏览器无法更新观看记录。');
+                    } catch { setFeedback('移除失败，请重试。'); }
+                  }}><X size={15} /></button>
                 </div>
               </div>
             );
