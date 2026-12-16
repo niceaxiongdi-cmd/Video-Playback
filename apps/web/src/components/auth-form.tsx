@@ -103,11 +103,11 @@ export function AuthForm({ register = false, initialMode = 'phone', testAccount,
   return (
     <section className="inner-page">
       <div className="auth-layout">
-        <aside className="auth-feature" aria-label="SoraPlay">
+        <aside className="auth-feature" aria-label="YohoPlay">
           <img src={heroArtwork} alt="" />
           <div>
             <span className="brand-mark"><Film size={21} /></span>
-            <h2>你的 SoraPlay 空间</h2>
+            <h2>你的 YohoPlay 空间</h2>
             <p>收藏喜欢的影像，接着看未看完的视频。</p>
             <Link href="/watch/spring-beyond">观看春之彼方 <ArrowUpRight size={15} /></Link>
           </div>

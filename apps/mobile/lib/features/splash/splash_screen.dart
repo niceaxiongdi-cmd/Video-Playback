@@ -16,7 +16,7 @@ class SplashScreen extends StatelessWidget {
                 Icon(Icons.play_circle_filled_rounded,
                     size: 84, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(height: 12),
-                Text('SoraPlay',
+                Text('YohoPlay',
                     style: Theme.of(context).textTheme.headlineLarge),
                 const SizedBox(height: 26),
                 const SizedBox(width: 108, child: LinearProgressIndicator()),

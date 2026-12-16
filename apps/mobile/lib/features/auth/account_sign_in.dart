@@ -572,7 +572,7 @@ class _SignInBanner extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(18),
                   child: Text(
-                    '登录 SoraPlay',
+                    '登录 YohoPlay',
                     style: Theme.of(context)
                         .textTheme
                         .headlineSmall

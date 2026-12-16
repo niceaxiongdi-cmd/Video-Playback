@@ -293,7 +293,7 @@ class _PlayerTestService extends SoraPlayService {
   VideoSummary _recommended(int index) => VideoSummary(
         id: 'recommended-$index',
         title: '推荐视频 $index',
-        creator: 'SoraPlay 影像',
+        creator: 'YohoPlay 影像',
         description: '',
         category: null,
         poster: null,

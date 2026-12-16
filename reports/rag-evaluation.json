@@ -1,18 +1,18 @@
 {
-  "generatedAt": "2026-12-15T05:58:12.401Z",
+  "generatedAt": "2026-12-15T06:45:58.235Z",
   "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
   "pipeline": "langchain",
-  "collection": "yoho_kb_294258196d29cc5d5309f460",
-  "chunks": 64,
+  "collection": "yoho_kb_a957fa9c34ec5fdcb8c39f24",
+  "chunks": 65,
   "hit_at_5": 1,
   "mrr": 1,
-  "p95_ms": 4175,
+  "p95_ms": 4218,
   "cases": [
     {
       "case": "reset",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 1493,
+      "elapsedMs": 3240,
       "titles": [
         "找回密码",
         "密码登录和验证码登录",
@@ -24,7 +24,7 @@
       "case": "cinema",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2255,
+      "elapsedMs": 4218,
       "titles": [
         "创建影院和邀请好友",
         "手机私人影院与权限"
@@ -34,7 +34,7 @@
       "case": "quality",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2259,
+      "elapsedMs": 2304,
       "titles": [
         "切换画质",
         "视频无法播放或画质缺失"
@@ -44,7 +44,7 @@
       "case": "follow",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2241,
+      "elapsedMs": 2171,
       "titles": [
         "查看关注粉丝与公开设置"
       ]
@@ -53,7 +53,7 @@
       "case": "history",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2394,
+      "elapsedMs": 2390,
       "titles": [
         "观看历史有记录但助手返回空列表"
       ]
@@ -62,7 +62,7 @@
       "case": "mention",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2220,
+      "elapsedMs": 2251,
       "titles": [
         "在评论区提问和追问",
         "提及好友和已关注用户",
@@ -74,7 +74,7 @@
       "case": "sort",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2181,
+      "elapsedMs": 2170,
       "titles": [
         "点赞、踩和排序"
       ]
@@ -83,7 +83,7 @@
       "case": "mobile",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2235,
+      "elapsedMs": 2237,
       "titles": [
         "复制和转发手机聊天消息",
         "打开会话和发送文字",
@@ -95,7 +95,7 @@
       "case": "review",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2225,
+      "elapsedMs": 2198,
       "titles": [
         "修改退回作品并重新提交",
         "审核视频和筛选审核状态",
@@ -107,7 +107,7 @@
       "case": "summary",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2202,
+      "elapsedMs": 2193,
       "titles": [
         "查看分层摘要、章节和知识点",
         "在手机上查看字幕和视频分析"
@@ -117,7 +117,7 @@
       "case": "visual",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2223,
+      "elapsedMs": 2197,
       "titles": [
         "识别关键帧、画面文字和视觉问答",
         "总结视频或定位原话",
@@ -129,7 +129,7 @@
       "case": "citations",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 2658,
+      "elapsedMs": 2245,
       "titles": [
         "查看知识库回答的引用来源",
         "查看分层摘要、章节和知识点",
@@ -142,7 +142,7 @@
       "case": "mobile-analysis",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 3615,
+      "elapsedMs": 2368,
       "titles": [
         "在手机上查看字幕和视频分析",
         "生成和显示字幕",
@@ -155,7 +155,7 @@
       "case": "usage",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 4175,
+      "elapsedMs": 2277,
       "titles": [
         "查看自己的 AI 用量"
       ]
@@ -164,7 +164,7 @@
       "case": "private",
       "passed": true,
       "rank": 1,
-      "elapsedMs": 3310,
+      "elapsedMs": 2192,
       "titles": [
         "查询自己的账号",
         "绑定或换绑联系方式"

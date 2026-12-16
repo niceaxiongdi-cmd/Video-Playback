@@ -1,6 +1,6 @@
-# SoraPlay
+# YohoPlay
 
-SoraPlay 是一个 TypeScript 视频平台，支持注册、登录、上传、审核发布和原文件播放。
+YohoPlay 是一个 TypeScript 视频平台，支持注册、登录、上传、审核发布和原文件播放。
 
 ## 本地开发
 

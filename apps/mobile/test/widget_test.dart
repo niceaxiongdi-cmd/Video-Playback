@@ -98,7 +98,7 @@ void main() {
     expect(service.events.hasListener, isFalse);
   });
 
-  testWidgets('Shows the SoraPlay feed and opens sign-in from Messages',
+  testWidgets('Shows the YohoPlay feed and opens sign-in from Messages',
       (tester) async {
     final service = _TestService();
     addTearDown(service.close);
@@ -108,7 +108,7 @@ void main() {
 
     expect(
         find.descendant(
-            of: find.byType(AppBar), matching: find.text('SoraPlay')),
+            of: find.byType(AppBar), matching: find.text('YohoPlay')),
         findsOneWidget);
     expect(find.text('测试视频'), findsOneWidget);
     expect(find.byType(NavigationDestination), findsNWidgets(5));
@@ -118,7 +118,7 @@ void main() {
     await tester.tap(find.text('登录查看消息'));
     await tester.pumpAndSettle();
 
-    expect(find.text('登录 SoraPlay'), findsOneWidget);
+    expect(find.text('登录 YohoPlay'), findsOneWidget);
     expect(find.text('手机号'), findsOneWidget);
   });
 
@@ -363,7 +363,7 @@ void main() {
       'password': 'new-fixture-pass',
     });
     expect(find.text('密码已重置，请用新密码登录。'), findsOneWidget);
-    expect(find.text('登录 SoraPlay'), findsOneWidget);
+    expect(find.text('登录 YohoPlay'), findsOneWidget);
     expect(find.text('mobile@example.test'), findsOneWidget);
   });
 }
@@ -498,7 +498,7 @@ class _TestService extends SoraPlayService {
         const VideoSummary(
           id: 'test',
           title: '测试视频',
-          creator: 'SoraPlay',
+          creator: 'YohoPlay',
           description: '',
           category: null,
           poster: null,

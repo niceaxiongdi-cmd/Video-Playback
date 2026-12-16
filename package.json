@@ -24,6 +24,8 @@
     "whisper:check": "node scripts/verify-video-pipeline.cjs --check",
     "verify:video": "npm run build -w @platform/server && node scripts/verify-video-pipeline.cjs",
     "test:summary": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/summary.test.cjs",
+    "test:commentary": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/video-commentary.test.cjs",
+    "verify:commentary": "npm run build -w @platform/server && node scripts/verify-video-commentary.cjs",
     "test:visual": "npm run build -w @platform/server && node --env-file-if-exists=.env --test apps/server/test/visual.test.cjs",
     "vision:check": "node scripts/verify-video-visual.cjs --check",
     "verify:visual": "npm run build -w @platform/server && node scripts/verify-video-visual.cjs",

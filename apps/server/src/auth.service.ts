@@ -90,7 +90,7 @@ async function hashPassword(password: string) {
 }
 
 export function requireAppRequest(request: IncomingMessage) {
-  if (request.headers['x-frame-request'] !== '1') throw new ForbiddenException('请从 SoraPlay 页面提交此操作。');
+  if (request.headers['x-frame-request'] !== '1') throw new ForbiddenException('请从 YohoPlay 页面提交此操作。');
 }
 
 @Injectable()

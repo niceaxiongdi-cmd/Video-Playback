@@ -5,7 +5,7 @@ import type { InfrastructureService } from '../infrastructure/infrastructure.ser
 const categories = { 动画: 'animation', 动漫: 'animation', 番剧: 'animation', 旅行: 'travel', 自然: 'nature',
   城市: 'city', 生活: 'life', 科技: 'technology' } as const;
 export const discoveryState = z.object({ keyword: z.string().max(80), category: z.string().max(30).optional(),
-  page: z.number().int().min(1).max(10000), refs: z.array(z.string().max(100)).max(10) });
+  page: z.number().int().min(1).max(10000), refs: z.array(z.string().max(100)).max(10), selectedRef: z.string().max(100).optional() });
 export type DiscoveryState = z.infer<typeof discoveryState>;
 
 export function discoveryQuery(prompt: string): DiscoveryState | undefined {

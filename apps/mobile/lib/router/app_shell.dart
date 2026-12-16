@@ -56,7 +56,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['SoraPlay', '发现', '视频投稿', '消息中心', '个人中心'];
+    const titles = ['YohoPlay', '发现', '视频投稿', '消息中心', '个人中心'];
     final pages = [
       HomeScreen(
           service: widget.service,
@@ -89,7 +89,7 @@ class _AppShellState extends State<AppShell> {
                     child: Icon(Icons.play_arrow_rounded, size: 23),
                   ),
                   SizedBox(width: 9),
-                  Text('SoraPlay'),
+                  Text('YohoPlay'),
                 ],
               )
             : Text(titles[selected]),

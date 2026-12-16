@@ -1,4 +1,4 @@
-# SoraPlay 移动端
+# YohoPlay 移动端
 
 Android 和 iOS Flutter 工程位于 `apps/mobile`，沿用仓库中的 NestJS API。首页和发现页提供视频分区、关键词搜索及排序。账号支持手机号或邮箱密码登录、短信验证码登录、手机号或邮箱注册和找回密码。个人中心可修改昵称和个性签名，下拉刷新可读取 Web 端保存的资料。验证码使用后端现有的发送渠道。登录会话保留在进程内存中，重启应用后需要重新登录。
 
@@ -17,7 +17,7 @@ Android 播放页接入原生播放器，支持播放、暂停、进度拖动、
 & D:\flutter\bin\flutter.bat run
 ```
 
-手机真机可用 `--dart-define=SORAPLAY_API_URL=https://你的服务地址` 指定现有 SoraPlay 服务。发布用构建也需要指定 HTTPS 地址。iOS 原生构建需要 macOS 和 Xcode。
+手机真机可用 `--dart-define=SORAPLAY_API_URL=https://你的服务地址` 指定现有 YohoPlay 服务。发布用构建也需要指定 HTTPS 地址。iOS 原生构建需要 macOS 和 Xcode。
 
 Android 真机也可通过 USB 连接电脑上的开发后端。开启 USB 调试后，在 `apps/mobile` 执行：
 
@@ -62,5 +62,5 @@ powershell -ExecutionPolicy Bypass -File scripts\flutter-android-setup.ps1      
 ### 在设备上运行
 
 - **模拟器**打开 Android Studio 的 Device Manager，启动已配置的 AVD，再运行 Flutter。
-- **真机**开启 USB 调试，并在运行 Flutter 时指定 SoraPlay HTTPS 地址。
+- **真机**开启 USB 调试，并在运行 Flutter 时指定 YohoPlay HTTPS 地址。
 

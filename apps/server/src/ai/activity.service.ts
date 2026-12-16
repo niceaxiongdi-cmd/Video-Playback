@@ -5,7 +5,7 @@ import { InfrastructureService } from '../infrastructure/infrastructure.service.
 import type { TranscriptService } from '../video-transcript.js';
 import type { AiService } from './ai.service.js';
 import { clock } from './timeline.js';
-import { videoEvidence } from './video-evidence.js';
+import { videoEvidence, wantsVideoCommentary } from './video-evidence.js';
 import { accountReply } from './account-reply.js';
 import { VideoSummaryService, wantsFullSummary } from '../video-summary.js';
 import { VideoVisualService, wantsVisual } from '../video-visual.js';
@@ -78,7 +78,7 @@ export class ActivityService {
     const linked = prompt.match(/\/watch\/([a-z0-9-]+)/i)?.[1];
     const name = prompt.match(/《([^》]{1,160})》/)?.[1];
     if (!linked && !name && !/这[个部条段]视频|最近看|刚才看|上次看|刚看|当前视频|正在看|刚刚看/.test(prompt)) return;
-    if (!linked && !/OCR|文字识别|读图|屏幕|图中|画中|画面|镜头|字幕|转写|提取语音|台词|时间轴|时间线|视觉|关键帧|总结|概括|分层摘要|章节|知识点|视频内容|讲了什么|发生了什么|说了什么|第\d+秒|\d+:\d+/i.test(prompt)) return;
+      if (!linked && !wantsVideoCommentary(prompt) && !/OCR|文字识别|读图|屏幕|图中|画中|画面|镜头|字幕|转写|提取语音|台词|时间轴|时间线|视觉|关键帧|总结|概括|分层摘要|章节|知识点|视频内容|讲了什么|发生了什么|说了什么|第\d+秒|\d+:\d+/i.test(prompt)) return;
     let id = linked;
     let position: number | undefined;
     if (!id && name) {
@@ -92,11 +92,11 @@ export class ActivityService {
       id = last?.videoId;
       position = last?.positionMs;
     }
-    if (id && this.visual && wantsVisual(prompt)) {
+      if (id && this.visual && wantsVisual(prompt) && !wantsVideoCommentary(prompt)) {
       const direct = await this.visual.assistant(id, me, prompt, position);
       if (direct) return { videoId: id, video: undefined, direct };
     }
-    if (id && this.summaries && wantsFullSummary(prompt)) return { videoId: id, video: undefined,
+      if (id && this.summaries && wantsFullSummary(prompt) && !wantsVideoCommentary(prompt)) return { videoId: id, video: undefined,
       direct: await this.summaries.assistant(id, me, prompt) };
     const evidence = id ? await videoEvidence(this.infra, transcripts, ai, id, prompt, position) : undefined;
     if (id && evidence && /生成字幕|转写字幕|提取语音/.test(prompt) && uuid.test(id) &&

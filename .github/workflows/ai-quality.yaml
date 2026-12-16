@@ -23,7 +23,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build -w @platform/server
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
-      - run: node --test apps/server/test/ai.test.cjs apps/server/test/rag.test.cjs apps/server/test/usage.test.cjs apps/server/test/summary.test.cjs apps/server/test/transcript.test.cjs apps/server/test/visual.test.cjs
+      - run: node --test apps/server/test/ai.test.cjs apps/server/test/rag.test.cjs apps/server/test/usage.test.cjs apps/server/test/summary.test.cjs apps/server/test/transcript.test.cjs apps/server/test/visual.test.cjs apps/server/test/video-discovery.test.cjs apps/server/test/video-commentary.test.cjs
       - run: pip install -r apps/rag/requirements-test.txt
       - run: python -m unittest discover -s apps/rag/tests -v
   mobile:

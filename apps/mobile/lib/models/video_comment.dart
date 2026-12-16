@@ -27,7 +27,7 @@ class VideoComment {
       authorId: author['id'] as String? ?? '',
       isAssistant: author['isAssistant'] == true,
       assistantStatus: json['assistantStatus'] as String?,
-      authorName: author['displayName'] as String? ?? 'SoraPlay 用户',
+      authorName: author['displayName'] as String? ?? 'YohoPlay 用户',
       createdAt:
           DateTime.tryParse(json['createdAt'] as String? ?? '')?.toLocal() ??
               DateTime.now(),

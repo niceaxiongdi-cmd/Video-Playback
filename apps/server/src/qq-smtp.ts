@@ -70,7 +70,7 @@ export async function sendQqSmtp(
     await command(`RCPT TO:<${to}>`, 250, 251);
     await command('DATA', 354);
     const mail = [
-      `From: SoraPlay <${user}>`, `To: <${to}>`, `Subject: =?UTF-8?B?${encode(subject)}?=`,
+      `From: YohoPlay <${user}>`, `To: <${to}>`, `Subject: =?UTF-8?B?${encode(subject)}?=`,
       `Date: ${new Date().toUTCString()}`, `Message-ID: <${randomUUID()}@${user.split('@')[1]}>`,
       'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64',
       '', ...(encode(text).match(/.{1,76}/g) ?? []), '.',

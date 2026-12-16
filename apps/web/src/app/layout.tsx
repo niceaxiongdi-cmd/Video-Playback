@@ -4,7 +4,7 @@ import { Shell } from '@/components/shell';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: { default: 'SoraPlay · 发现好看的动画和视频', template: '%s · SoraPlay' },
+  title: { default: 'YohoPlay · 发现好看的动画和视频', template: '%s · YohoPlay' },
   description: '发现动画、番剧和原创视频，收藏喜欢的作品。',
 };
 

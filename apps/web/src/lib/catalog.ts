@@ -43,7 +43,7 @@ function sampleQualities(name: string) {
 }
 
 const spring: Video = {
-  id: builtInVideoIds.springBeyond, title: '春之彼方', creator: 'SoraPlay 影像', category: '动画', cover: heroArtwork,
+  id: builtInVideoIds.springBeyond, title: '春之彼方', creator: 'YohoPlay 影像', category: '动画', cover: heroArtwork,
   description: '春风吹过堤岸，落樱飘进蔚蓝的天空。跟随镜头走进这支原创春日动画预告。',
   clip: '/media/sora-spring.webm', qualities: sampleQualities('sora-spring'), duration: '00:05', tags: ['春日', '原创动画', '治愈', '番剧'], episode: '春日预告',
 };

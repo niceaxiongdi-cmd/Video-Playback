@@ -40,7 +40,7 @@ class _SoraPlayAppState extends State<SoraPlayApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'SoraPlay',
+        title: 'YohoPlay',
         debugShowCheckedModeBanner: false,
         theme: soraPlayTheme,
         home: FutureBuilder<bool>(

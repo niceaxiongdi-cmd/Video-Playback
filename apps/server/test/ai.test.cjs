@@ -297,7 +297,7 @@ test('chat and comment prompts allow general questions and identify the configur
   for (const channel of ['comment', 'chat']) {
     const prompt = yohoPrompt(channel);
     assert.match(prompt, /话题不限于视频/);
-    assert.match(prompt, /SoraPlay 使用指南/);
+    assert.match(prompt, /YohoPlay 使用指南/);
     assert.match(prompt, /先回答能确定的部分/);
     assert.match(prompt, /deepseek-test/);
     assert.doesNotMatch(prompt, /dummy-secret|200 字以内/);

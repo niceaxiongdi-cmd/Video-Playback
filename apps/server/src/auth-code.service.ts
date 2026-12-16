@@ -154,12 +154,12 @@ export class AuthCodeService {
       'phone-old': '换绑手机号（原号码验证）', 'phone-new': '换绑手机号（新号码绑定）',
       'email-old': '换绑邮箱（原邮箱验证）', 'email-new': '换绑邮箱（新邮箱绑定）',
     }[purpose];
-    const message = `SoraPlay ${action}验证码：${code}。5 分钟内有效，请勿转发。`;
+    const message = `YohoPlay ${action}验证码：${code}。5 分钟内有效，请勿转发。`;
     const emailProvider = process.env.AUTH_EMAIL_PROVIDER || 'resend';
     if (contact.channel === 'email' && emailProvider === 'qq') {
       const config = qqSmtpConfig();
       try {
-        await sendQqSmtp(config, { to: contact.value, subject: `SoraPlay ${action}验证码`, text: message });
+        await sendQqSmtp(config, { to: contact.value, subject: `YohoPlay ${action}验证码`, text: message });
         return;
       } catch {
         this.logger.warn('Verification delivery failed (QQ SMTP)');
@@ -201,7 +201,7 @@ function emailRequest(to: string, action: string, text: string) {
     url: 'https://api.resend.com/emails',
     options: {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject: `SoraPlay ${action}验证码`, text }),
+      body: JSON.stringify({ from, to: [to], subject: `YohoPlay ${action}验证码`, text }),
     },
   };
 }

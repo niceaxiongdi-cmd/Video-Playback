@@ -127,7 +127,7 @@ function AccountMenu() {
       setOpen(false);
     }}>
     <Link ref={trigger} href={user ? '/profile' : '/login'} className={`avatar-button ${styles.trigger}`}
-      aria-label={user ? '打开个人中心' : '登录 SoraPlay'} aria-controls={panelId} aria-expanded={open}
+      aria-label={user ? '打开个人中心' : '登录 YohoPlay'} aria-controls={panelId} aria-expanded={open}
       onFocus={() => setOpen(true)} onClick={() => setOpen(false)}>
       <AccountAvatar className={avatarStyles.header} src={user?.avatarUrl} name={user?.displayName} />
     </Link>
@@ -164,9 +164,9 @@ function Frame({ children }: { children: ReactNode }) {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-        <Link href="/" className="brand" aria-label="SoraPlay 首页">
+        <Link href="/" className="brand" aria-label="YohoPlay 首页">
           <span className="brand-mark" aria-hidden="true"><Cloud size={31} fill="currentColor" /><Play size={10} fill="currentColor" /></span>
-          <span>SoraPlay</span>
+          <span>YohoPlay</span>
         </Link>
         <Navigation />
         <form className="top-search" action="/search" role="search">
@@ -183,7 +183,7 @@ function Frame({ children }: { children: ReactNode }) {
     </header>}
     <main id="main-content" className={showHeader ? 'content' : 'content content-without-header'}>
       {children}
-      <footer className="footer"><Link href="/">SoraPlay</Link><Link href="/admin">服务状态 <ArrowUpRight size={13} /></Link></footer>
+      <footer className="footer"><Link href="/">YohoPlay</Link><Link href="/admin">服务状态 <ArrowUpRight size={13} /></Link></footer>
     </main>
     <BackToTop />
   </>;

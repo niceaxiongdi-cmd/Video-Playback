@@ -34,8 +34,9 @@ Future<void> _loadFonts() async {
   for (final family in ['PreviewCJK', 'Roboto', 'FlutterTest', '.SF UI Text']) {
     await register(family, cjk);
   }
-  await register('MaterialIcons',
-      ['D:/flutter/bin/cache/artifacts/material_fonts/materialicons-regular.otf']);
+  await register('MaterialIcons', [
+    'D:/flutter/bin/cache/artifacts/material_fonts/materialicons-regular.otf'
+  ]);
 }
 
 void main() {
@@ -61,9 +62,13 @@ void main() {
       ),
       tabBarTheme: const TabBarTheme(
         labelStyle: TextStyle(
-            fontFamily: 'PreviewCJK', fontSize: 15, fontWeight: FontWeight.w800),
+            fontFamily: 'PreviewCJK',
+            fontSize: 15,
+            fontWeight: FontWeight.w800),
         unselectedLabelStyle: TextStyle(
-            fontFamily: 'PreviewCJK', fontSize: 15, fontWeight: FontWeight.w600),
+            fontFamily: 'PreviewCJK',
+            fontSize: 15,
+            fontWeight: FontWeight.w600),
       ),
     );
     await tester.pumpWidget(MaterialApp(
@@ -118,8 +123,7 @@ class _PreviewService extends SoraPlayService {
   Future<VideoSummary> video(String id) async => mainVideo;
 
   @override
-  Future<VideoEngagement> engagement(String id) async =>
-      const VideoEngagement(
+  Future<VideoEngagement> engagement(String id) async => const VideoEngagement(
         liked: true,
         likeCount: 1,
         favoriteCount: 3,
@@ -169,45 +173,45 @@ class _PreviewService extends SoraPlayService {
     }
     return VideoCommentPage(
       items: [
-          VideoComment(
-            id: 'c1',
-            parentId: null,
-            body: '这台卡车的视角太有生活气息了，剪得也顺。',
-            authorId: 'u1',
-            authorName: '阿岚',
-            createdAt: DateTime.now().subtract(const Duration(hours: 2)),
-            likeCount: 12,
-            dislikeCount: 1,
-            reaction: 'like',
-            replyCount: 2,
-          ),
-          VideoComment(
-            id: 'c2',
-            parentId: null,
-            body: '黄仁勋大战奥特曼？标题党但好看，先关注了。',
-            authorId: 'u2',
-            authorName: '木木',
-            createdAt: DateTime.now().subtract(const Duration(hours: 9)),
-            likeCount: 4,
-            replyCount: 1,
-          ),
-          VideoComment(
-            id: 'c3',
-            parentId: null,
-            body: '背景音乐叫什么名字，找了半天没找到。',
-            authorId: 'u3',
-            authorName: '青梅煮酒',
-            createdAt: DateTime.now().subtract(const Duration(days: 2)),
-            likeCount: 2,
-            dislikeCount: 3,
-            reaction: 'dislike',
-          ),
-        ],
-        page: 1,
-        pageSize: 10,
-        total: 32,
-        commentCount: 32,
-      );
+        VideoComment(
+          id: 'c1',
+          parentId: null,
+          body: '这台卡车的视角太有生活气息了，剪得也顺。',
+          authorId: 'u1',
+          authorName: '阿岚',
+          createdAt: DateTime.now().subtract(const Duration(hours: 2)),
+          likeCount: 12,
+          dislikeCount: 1,
+          reaction: 'like',
+          replyCount: 2,
+        ),
+        VideoComment(
+          id: 'c2',
+          parentId: null,
+          body: '黄仁勋大战奥特曼？标题党但好看，先关注了。',
+          authorId: 'u2',
+          authorName: '木木',
+          createdAt: DateTime.now().subtract(const Duration(hours: 9)),
+          likeCount: 4,
+          replyCount: 1,
+        ),
+        VideoComment(
+          id: 'c3',
+          parentId: null,
+          body: '背景音乐叫什么名字，找了半天没找到。',
+          authorId: 'u3',
+          authorName: '青梅煮酒',
+          createdAt: DateTime.now().subtract(const Duration(days: 2)),
+          likeCount: 2,
+          dislikeCount: 3,
+          reaction: 'dislike',
+        ),
+      ],
+      page: 1,
+      pageSize: 10,
+      total: 32,
+      commentCount: 32,
+    );
   }
 
   @override
@@ -240,7 +244,7 @@ class _PreviewService extends SoraPlayService {
     'yoho',
     'Nemo7',
     'Blender Studio',
-    'SoraPlay 影像',
+    'YohoPlay 影像',
   ];
 
   @override

@@ -1,4 +1,4 @@
-﻿# SoraPlay Android 构建环境准备（Windows / PowerShell 5.1+）
+﻿# YohoPlay Android 构建环境准备（Windows / PowerShell 5.1+）
 # 已在本机验证：Flutter 3.24.5 + Temurin/OpenJDK 17 + Gradle 7.6.3 + Android SDK 36 → flutter build apk 成功
 #
 # 实测可用的下载源（2026-12 验证）：
@@ -38,7 +38,7 @@ function Fetch([string]$url, [string]$dst) {
   Info ("完成 {0:N1} MB" -f ((Get-Item $dst).Length / 1MB))
 }
 
-Write-Host 'SoraPlay · Android 构建环境准备' -ForegroundColor Magenta
+Write-Host 'YohoPlay · Android 构建环境准备' -ForegroundColor Magenta
 if ($DryRun) { Warn 'DryRun：只打印计划，不下载、不改文件' }
 
 # 1. Flutter SDK

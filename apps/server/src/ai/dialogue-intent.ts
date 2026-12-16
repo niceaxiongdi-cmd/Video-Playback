@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { discoveryQuery, discoveryState } from './video-discovery.js';
+import { wantsVideoCommentary } from './video-evidence.js';
 
 const kinds = ['观看历史', '收藏', '收藏夹', '投稿', '草稿', '评论', '点赞'] as const;
 const topics = ['一起看和私人影院邀请好友', '找回密码和验证码', '播放器画质和清晰度',
@@ -13,7 +14,7 @@ export const dialogueMemory = z.object({
   list: z.object({ kind: z.enum(kinds), page: z.number().int().min(1).max(10000),
     refs: z.array(z.string().min(1).max(256)).max(10) }).optional(),
   video: z.object({ id: z.string().regex(/^[a-zA-Z0-9-]{1,100}$/),
-    facet: z.enum(['字幕', '画面', '总结', 'OCR']) }).optional(),
+    facet: z.enum(['字幕', '画面', '总结', 'OCR', '讲解', '评价']) }).optional(),
 });
 export type DialogueMemory = z.infer<typeof dialogueMemory>;
 export type Intent = { prompt: string; next: DialogueMemory; ref?: string; clarify?: string };
@@ -56,11 +57,18 @@ export function resolveIntent(prompt: string, memory: DialogueMemory): Intent {
   const page = pageMatch ? number(pageMatch[1]) : undefined;
   const ordinal = ordinalMatch ? number(ordinalMatch[1]) : undefined;
   const timestamp = /\d+:\d+|\d+(?:\.\d+)?秒|\d+分/.test(q);
-  const videoFollowup = timestamp || /OCR|文字识别|读图|屏幕|图中|画中|颜色|字幕|画面|关键帧|总结|概括|摘要|章节|知识点|原话|时间轴|讲了什么/i.test(q);
-  const videoRead = !/怎么|如何|教程|什么是(?:OCR|视觉|关键帧)/i.test(q);
+  const commentary = wantsVideoCommentary(q) || (memory.focus === 'video' &&
+    ['讲解', '评价'].includes(memory.video?.facet ?? '') && /再详细|展开|具体|优点|缺点|改进|为什么这么说|讲清楚|仔细/.test(q));
+  const videoFollowup = commentary || timestamp || /OCR|文字识别|读图|屏幕|图中|画中|颜色|字幕|画面|关键帧|总结|概括|摘要|章节|知识点|原话|时间轴|讲了什么/i.test(q);
+  const videoRead = commentary || !/怎么|如何|教程|什么是(?:OCR|视觉|关键帧)/i.test(q);
   const explicitVideo = /\/watch\/[a-z0-9-]+/i.test(q) || (/《[^》]+》/.test(q) && videoFollowup);
   const discovery = discoveryQuery(prompt);
   if (!explicitVideo && discovery) return { prompt, next: { focus: 'catalog', catalog: discovery } };
+  if (memory.focus === 'catalog' && memory.catalog && commentary && !explicitVideo && ordinal === undefined) {
+    const ref = memory.catalog.selectedRef ?? (memory.catalog.refs.length === 1 ? memory.catalog.refs[0] : undefined);
+    if (!ref) return { prompt, next: memory, clarify: '你想讲解或评价列表中的第几个视频？请告诉我序号或作品名称。' };
+    return { prompt: '/watch/' + ref + ' ' + prompt, next: { focus: 'video', video: { id: ref, facet: '讲解' } } };
+  }
   if (memory.focus === 'catalog' && memory.catalog && !kind && (ordinal !== undefined || page !== undefined || pageStep)) {
     const catalog = memory.catalog;
     if (ordinal !== undefined && (!catalog.refs[ordinal - 1] || ordinal < 1))
@@ -69,7 +77,7 @@ export function resolveIntent(prompt: string, memory: DialogueMemory): Intent {
     if (currentPage < 1 || currentPage > 10000) return { prompt, next: memory, clarify: '页码超出范围，请重新指定。' };
     const ref = ordinal !== undefined ? catalog.refs[ordinal - 1] : undefined;
     if (ref && videoFollowup) return { prompt: '/watch/' + ref + ' ' + prompt, next: { focus: 'video', video: { id: ref, facet: '字幕' } } };
-    return { prompt, ref, next: { focus: 'catalog', catalog: { ...catalog, page: currentPage } } };
+    return { prompt, ref, next: { focus: 'catalog', catalog: { ...catalog, page: currentPage, selectedRef: ref } } };
   }
   if (explicitVideo || (videoRead && videoFollowup && /这[个部条段]视频|最近看|刚才看|上次看|刚看|当前视频|正在看|刚刚看/.test(q)))
     return { prompt, next: { focus: 'video' } };
@@ -77,7 +85,8 @@ export function resolveIntent(prompt: string, memory: DialogueMemory): Intent {
       (videoFollowup || page !== undefined || pageStep)) {
     if (pageStep || (page !== undefined && (page < 1 || page > 10000)))
       return { prompt, next: memory, clarify: '请指定字幕的页码或具体时间点。' };
-    const facet = /OCR|画面文字|文字识别|读图|屏幕文字/i.test(q) ? 'OCR' : /字幕|原话|时间轴/.test(q) ? '字幕'
+    const facet = commentary ? (/评价|点评|拍得|评析|优点|缺点|改进/.test(q) ? '评价' :
+      /讲解|解说|解释/.test(q) ? '讲解' : memory.video.facet === '评价' ? '评价' : '讲解') : /OCR|画面文字|文字识别|读图|屏幕文字/i.test(q) ? 'OCR' : /字幕|原话|时间轴/.test(q) ? '字幕'
       : /画面|关键帧|颜色/.test(q) ? '画面' : /总结/.test(q) ? '总结' : memory.video.facet;
     return { prompt: '/watch/' + memory.video.id + ' ' + facet + ' ' + prompt,
       next: { focus: 'video', video: { ...memory.video, facet } } };

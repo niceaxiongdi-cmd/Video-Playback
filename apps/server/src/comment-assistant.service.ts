@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
-import { videoEvidence } from './ai/video-evidence.js';
+import { videoEvidence, commentaryPrompt, wantsCommentCommentary } from './ai/video-evidence.js';
 import { AiService } from './ai/ai.service.js';
 import { RagService } from './ai/rag.service.js';
 import { discoverVideos, discoveryQuery } from './ai/video-discovery.js';
@@ -60,24 +60,26 @@ export class CommentAssistantService {
         "local n=redis.call('incr',KEYS[1]); if n==1 then redis.call('expire',KEYS[1],90) end; return n", 1, key);
       if (Number(count) > 5) throw new Error('Rate limited');
       const { parentId, threadKey, videoId } = target;
+      const history = await this.history(threadKey, parentId, target.replyToId);
+      const commentary = wantsCommentCommentary(question) ||
+        (wantsCommentCommentary(history.at(-1)?.question ?? '') && /再详细|展开|具体|优点|缺点|改进|为什么这么说/.test(question));
+      const analysisQuestion = commentary ? '讲解和评价这个视频，' + question : question;
       const discovery = discoveryQuery(question);
       const catalogAnswer = discovery ? (await discoverVideos(db, discovery)).text : undefined;
-      const vision = this.visual && wantsCommentVisual(question)
+      const vision = !commentary && this.visual && wantsCommentVisual(question)
         ? await this.visual.assistant(threadKey, { id: target.authorId }, question) : undefined;
-      const summary = catalogAnswer ?? vision ?? (this.summaries && wantsCommentSummary(question)
+      const summary = catalogAnswer ?? vision ?? (!commentary && this.summaries && wantsCommentSummary(question)
         ? await this.summaries.assistant(threadKey, { id: target.authorId }, question) : undefined);
-      const [evidence, history] = await Promise.all([
-        summary ? Promise.resolve({ direct: summary, video: undefined }) : videoEvidence(this.infra, this.transcripts, this.ai, threadKey, question),
-        this.history(threadKey, parentId, target.replyToId),
-      ]);
+      const evidence = summary ? { direct: summary, video: undefined }
+        : await videoEvidence(this.infra, this.transcripts, this.ai, threadKey, analysisQuestion);
       if (!evidence || (!evidence.direct && echoOnly())) throw new Error('Unavailable');
       const { video } = evidence;
-      const knowledge = !evidence.direct && this.rag?.retrieve ? await this.rag.retrieve(question, history) : undefined;
-      const snippets = knowledge?.context ?? (evidence.direct || knowledge ? undefined : await this.rag?.context(question, history));
+      const knowledge = !commentary && !evidence.direct && this.rag?.retrieve ? await this.rag.retrieve(question, history) : undefined;
+      const snippets = commentary ? '本轮只分析提供的视频资料。' : knowledge?.context ?? (evidence.direct || knowledge ? undefined : await this.rag?.context(question, history));
       let answer = plain(evidence.direct ?? await this.ai.generate({
         actorId: target.authorId, operation: 'comment',
         history,
-        system: yohoPrompt('comment', snippets), prompt: JSON.stringify({ question, video }), maxOutputTokens: answerTokens, signal: AbortSignal.timeout(60000),
+        system: yohoPrompt('comment', snippets) + (commentary ? commentaryPrompt : ''), prompt: JSON.stringify({ question, video }), maxOutputTokens: answerTokens, signal: AbortSignal.timeout(60000),
       })).trim().replaceAll('\0', '');
       if (knowledge) {
         const checked = referenced(answer, knowledge.citations);

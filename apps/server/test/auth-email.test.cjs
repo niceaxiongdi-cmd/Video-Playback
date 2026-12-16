@@ -93,9 +93,9 @@ test('enqueues a QQ SMTP registration email before enabling its one-time code', 
   ]);
   assert.equal(smtp.commands[8], 'QUIT');
   const [headers, body] = smtp.commands[7].split('\r\n\r\n');
-  assert.ok(headers.includes(`From: SoraPlay <${sender}>`));
+  assert.ok(headers.includes(`From: YohoPlay <${sender}>`));
   assert.ok(headers.includes(`To: <${recipient.value}>`));
-  assert.ok(headers.includes(`Subject: =?UTF-8?B?${base64('SoraPlay 注册验证码')}?=`));
+  assert.ok(headers.includes(`Subject: =?UTF-8?B?${base64('YohoPlay 注册验证码')}?=`));
   assert.ok(body.endsWith('\r\n.'));
   const content = Buffer.from(body.slice(0, -3), 'base64').toString('utf8');
   const code = content.match(/验证码：(\d{6})。/)?.[1];
@@ -127,7 +127,7 @@ test('sends a scoped password reset code only for a deliverable email', { timeou
   assert.deepEqual(await service.send(recipient, 'password-reset', 'test-localhost', true, scope), unknown);
   await issued;
   const [headers, body] = smtp.commands[7].split('\r\n\r\n');
-  const subject = Buffer.from('SoraPlay 重置密码验证码').toString('base64');
+  const subject = Buffer.from('YohoPlay 重置密码验证码').toString('base64');
   assert.ok(headers.includes(`Subject: =?UTF-8?B?${subject}?=`));
   const code = Buffer.from(body.slice(0, -3), 'base64').toString('utf8').match(/验证码：(\d{6})。/)?.[1];
   assert.ok(code);

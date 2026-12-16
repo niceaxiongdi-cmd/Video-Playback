@@ -80,7 +80,7 @@ test('disabled RAG does not call the retrieval service', async () => {
   process.env.RAG_ENABLED = '0';
   global.fetch = () => assert.fail('unexpected retrieval');
   assert.equal(await new RagService().context('怎样收藏'), undefined);
-  assert.match(yohoPrompt('chat'), /SoraPlay 使用指南/);
+  assert.match(yohoPrompt('chat'), /YohoPlay 使用指南/);
 });
 
 test('public retrieval uses single-flight, independent snapshots, and bounded cached citations', async () => {

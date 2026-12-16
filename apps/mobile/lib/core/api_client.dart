@@ -333,7 +333,7 @@ class ApiClient {
     if (baseUrl.host.isEmpty ||
         (baseUrl.scheme != 'https' &&
             !(baseUrl.scheme == 'http' && developmentHost))) {
-      throw const ApiException('请通过 SORAPLAY_API_URL 配置 SoraPlay HTTPS 地址。');
+      throw const ApiException('请通过 SORAPLAY_API_URL 配置 YohoPlay HTTPS 地址。');
     }
     final session = _sessionCookieHeader;
     final cancel = cancellation ?? CancelToken();
@@ -369,7 +369,7 @@ class ApiClient {
               Duration(seconds: assistant ? 185 : 12),
               onTimeout: () {
                 cancel.cancel();
-                throw const ApiException('连接 SoraPlay 超时，请重试。');
+                throw const ApiException('连接 YohoPlay 超时，请重试。');
               },
             ));
       if (rangeProbe && response.data is ResponseBody) {
@@ -393,7 +393,7 @@ class ApiClient {
       }
       return response;
     } on DioException {
-      throw const ApiException('暂时无法连接 SoraPlay 服务器，请稍后重试。');
+      throw const ApiException('暂时无法连接 YohoPlay 服务器，请稍后重试。');
     }
   }
 }

@@ -18,15 +18,15 @@ class SoraPlayService {
   static final _spring = <String, dynamic>{
     'id': 'spring-beyond',
     'title': '春之彼方',
-    'creator': 'SoraPlay 影像',
+    'creator': 'YohoPlay 影像',
     'description': '春风吹过堤岸，落樱飘进蔚蓝的天空。跟随镜头走进这支原创春日动画预告。',
     'category': '动画',
     'categorySlug': 'animation',
     'tags': ['春日', '原创动画', '治愈', '番剧'],
     'clip': '/media/sora-spring.webm',
     'cover': '/media/sora-hero.webp',
-    'source': 'SoraPlay',
-    'credit': 'SoraPlay 影像',
+    'source': 'YohoPlay',
+    'credit': 'YohoPlay 影像',
     'license': {'label': '原创'},
     'qualities': [
       for (final h in [360, 480, 720, 1080])
